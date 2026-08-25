@@ -176,7 +176,9 @@ function openStoredFile(dataUrl, fileName) {
 }
 
 async function loadData() { try { const r = await window.storage.get(STORAGE_KEY); const d = normalizeData(r ? JSON.parse(r.value) : emptyData()); return d; } catch { return emptyData(); } }
-async function saveData(data) { try { await window.storage.set(STORAGE_KEY, JSON.stringify(data)); } catch (e) { console.error("Save failed:", e); } }
+async function saveData(data) {
+  await window.storage.set(STORAGE_KEY, JSON.stringify(data));
+}
 
 function loadReadNotifs() { try { return JSON.parse(localStorage.getItem(READ_NOTIFS_KEY) || "[]"); } catch { return []; } }
 function saveReadNotifs(ids) { localStorage.setItem(READ_NOTIFS_KEY, JSON.stringify(ids)); }
@@ -348,7 +350,7 @@ function Badge({ label, color, small }) {
   return <span style={{ background: (color || T.gold) + "14", color: color || T.gold, border: `1px solid ${(color || T.gold)}28`, borderRadius: 99, fontSize: small ? 10 : 11, padding: small ? "2px 9px" : "3px 11px", fontWeight: 500, letterSpacing: ".04em" }}>{label}</span>;
 }
 
-function Btn({ children, onClick, variant = "primary", size = "md", disabled, type = "button", style: sx }) {
+function Btn({ children, onClick, variant = "primary", size = "md", disabled, type = "button", form, style: sx }) {
   const base = { display: "inline-flex", alignItems: "center", gap: 6, justifyContent: "center", borderRadius: 8, fontWeight: 500, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? .45 : 1, border: "none", transition: "all .2s ease", fontFamily: FONT.sans, letterSpacing: ".01em" };
   const sizes = { sm: { fontSize: 12, padding: "7px 14px" }, md: { fontSize: 13, padding: "9px 20px" } };
   const variants = {
@@ -358,7 +360,7 @@ function Btn({ children, onClick, variant = "primary", size = "md", disabled, ty
     ghost: { background: "transparent", color: T.textSec, border: "none" },
     danger: { background: T.danger + "14", color: T.danger, border: `1px solid ${T.danger}33` },
   };
-  return <button type={type} onClick={onClick} disabled={disabled} style={s(s(base, sizes[size]), s(variants[variant], sx))}>{children}</button>;
+  return <button type={type} form={form} onClick={onClick} disabled={disabled} style={s(s(base, sizes[size]), s(variants[variant], sx))}>{children}</button>;
 }
 
 function Input({ label, value, onChange, placeholder, type = "text", textarea, icon: Icon }) {
@@ -1085,19 +1087,33 @@ function LoginScreen({ onLogin }) {
 function ClientForm({ initial, onSave, onCancel, hideActions, formId, onValidityChange }) {
   const [c, setC] = useState(initial || emptyClient());
   const [catalogUploading, setCatalogUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const set = (k, v) => setC(p => ({ ...p, [k]: v }));
   const updateV = (i, f, v) => { const vs = [...c.vendedores]; vs[i] = { ...vs[i], [f]: v }; set("vendedores", vs); };
-  const valid = c.name && c.company && c.email && c.password && !catalogUploading;
+  const valid = c.name?.trim() && c.company?.trim() && c.email?.trim() && c.password?.trim() && !catalogUploading && !saving;
   const grid2 = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 };
   const section = (title) => <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 16, marginTop: 8 }}><p style={{ fontSize: 10, fontWeight: 600, color: T.goldMuted, textTransform: "uppercase", letterSpacing: ".08em", margin: "0 0 12px" }}>{title}</p></div>;
-  const actions = (
-    <>
-      <Btn variant="secondary" onClick={onCancel}>Cancelar</Btn>
-      <Btn onClick={() => valid && onSave(c)} disabled={!valid}>{initial ? "Salvar" : "Criar Cliente"}</Btn>
-    </>
-  );
 
   useEffect(() => { onValidityChange?.(!!valid); }, [valid, onValidityChange]);
+
+  const submitClient = async () => {
+    if (!valid || saving) return;
+    setSaving(true);
+    try {
+      await onSave({ ...c, name: c.name.trim(), company: c.company.trim(), email: c.email.trim(), password: c.password.trim() });
+    } catch (e) {
+      alert(e?.message || "Não foi possível salvar o cliente.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const actions = (
+    <>
+      <Btn variant="secondary" onClick={onCancel} disabled={saving}>Cancelar</Btn>
+      <Btn onClick={submitClient} disabled={!valid}>{saving ? "Salvando..." : initial ? "Salvar" : "Criar Cliente"}</Btn>
+    </>
+  );
 
   const handleCatalogPdf = async (e) => {
     const f = e.target.files?.[0];
@@ -1169,8 +1185,13 @@ function ClientForm({ initial, onSave, onCancel, hideActions, formId, onValidity
   const wrapStyle = { display: "flex", flexDirection: "column", gap: 16 };
   if (formId) {
     return (
-      <form id={formId} onSubmit={e => { e.preventDefault(); if (valid) onSave(c); }} style={wrapStyle}>
+      <form id={formId} onSubmit={e => { e.preventDefault(); submitClient(); }} style={wrapStyle}>
         {fields}
+        {!valid && !catalogUploading && !saving && (
+          <p style={{ margin: 0, fontSize: 11, color: T.textMuted }}>
+            Preencha contato, empresa, e-mail e senha para criar o cliente.
+          </p>
+        )}
       </form>
     );
   }
@@ -1720,7 +1741,7 @@ function ClientWorkspace({ client, tasks, reports, isAdmin, labels, statuses, on
 
       <div style={{ padding: "24px 28px 32px" }}>
         {/* Dados */}
-        {tab === "dados" && (editingClient ? <ClientForm initial={client} onSave={c => { onUpdateClient(c); setEditingClient(false); }} onCancel={() => setEditingClient(false)} />
+        {tab === "dados" && (editingClient ? <ClientForm initial={client} onSave={async c => { await onUpdateClient(c); setEditingClient(false); }} onCancel={() => setEditingClient(false)} />
         : <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {isAdmin && <div style={{ display: "flex", justifyContent: "flex-end" }}><Btn variant="secondary" size="sm" onClick={() => setEditingClient(true)}><Edit3 size={13} /> Editar</Btn></div>}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -1829,6 +1850,7 @@ export default function App() {
   const [selectedClient, setSelectedClient] = useState(null);
   const [showNewClient, setShowNewClient] = useState(false);
   const [newClientValid, setNewClientValid] = useState(false);
+  const [savingClient, setSavingClient] = useState(false);
   const [searchQ, setSearchQ] = useState("");
   const [readNotifs, setReadNotifs] = useState(() => loadReadNotifs());
   const [clientTab, setClientTab] = useState("tarefas");
@@ -1842,7 +1864,10 @@ export default function App() {
   const unreadNotifs = (items) => items.filter(n => !readNotifs.includes(n.id));
 
   useEffect(() => { loadData().then(d => { setData(d); setLoading(false); }); }, []);
-  const persist = useCallback(async (nd) => { setData(nd); await saveData(nd); }, []);
+  const persist = useCallback(async (nd) => {
+    setData(nd);
+    await saveData(nd);
+  }, []);
 
   const handleLogin = (email, password) => {
     const admin = findAdmin(data, email, password);
@@ -1863,14 +1888,23 @@ export default function App() {
   };
 
   const handleLogout = () => { setAuth(null); setSelectedClient(null); };
-  const handleSaveClient = (client) => {
+  const handleSaveClient = async (client) => {
     const withAdmin = { ...client, adminId: client.adminId || auth?.adminId || "" };
     const nd = { ...data, clients: { ...data.clients, [withAdmin.id]: withAdmin } };
     if (!data.tasks[withAdmin.id]) nd.tasks = { ...data.tasks, [withAdmin.id]: [] };
     if (!data.reports[withAdmin.id]) nd.reports = { ...data.reports, [withAdmin.id]: [] };
-    persist(nd);
-    setShowNewClient(false);
-    setSelectedClient(withAdmin.id);
+    setSavingClient(true);
+    try {
+      await persist(nd);
+      setShowNewClient(false);
+      setNewClientValid(false);
+      setSelectedClient(withAdmin.id);
+    } catch (e) {
+      console.error("Save client failed:", e);
+      alert(e?.message || "Não foi possível salvar o cliente. Tente novamente.");
+    } finally {
+      setSavingClient(false);
+    }
   };
   const handleDeleteClient = (id) => { const { [id]: _, ...rc } = data.clients; const { [id]: _t, ...rt } = data.tasks; const { [id]: _r, ...rr } = data.reports; persist({ ...data, clients: rc, tasks: rt, reports: rr }); if (selectedClient === id) setSelectedClient(null); };
   const handleUpdateTasks = (cid, tasks, actorRole = "admin") => {
@@ -1984,22 +2018,29 @@ export default function App() {
       </div>
       <Modal
         open={showNewClient}
-        onClose={() => setShowNewClient(false)}
+        onClose={() => { if (!savingClient) { setShowNewClient(false); setNewClientValid(false); } }}
         title="Onboarding — Novo Cliente"
         wide
         footer={
           <>
-            <Btn variant="secondary" onClick={() => setShowNewClient(false)}>Cancelar</Btn>
-            <Btn type="submit" form="new-client-form" disabled={!newClientValid}>Criar Cliente</Btn>
+            <Btn variant="secondary" onClick={() => { setShowNewClient(false); setNewClientValid(false); }} disabled={savingClient}>Cancelar</Btn>
+            <Btn
+              type="submit"
+              form="new-client-form"
+              disabled={!newClientValid || savingClient}
+            >
+              {savingClient ? "Salvando..." : "Criar Cliente"}
+            </Btn>
           </>
         }
       >
         <ClientForm
+          key={showNewClient ? "new-client-open" : "new-client-closed"}
           formId="new-client-form"
           hideActions
           onValidityChange={setNewClientValid}
-          onSave={c => { handleSaveClient(c); setShowNewClient(false); }}
-          onCancel={() => setShowNewClient(false)}
+          onSave={handleSaveClient}
+          onCancel={() => { setShowNewClient(false); setNewClientValid(false); }}
         />
       </Modal>
     </div>
