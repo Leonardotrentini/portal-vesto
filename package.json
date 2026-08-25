@@ -14,7 +14,8 @@
     "supabase:setup": "node scripts/supabase-setup.mjs",
     "supabase:admin": "node scripts/supabase-admin.mjs",
     "supabase:migrate": "node scripts/run-migration.mjs",
-    "supabase:seed-admins": "node scripts/seed-admins.mjs"
+    "supabase:seed-admins": "node scripts/seed-admins.mjs",
+    "supabase:catalog-bucket": "node scripts/setup-catalog-bucket.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.3",

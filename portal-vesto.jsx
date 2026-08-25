@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Plus, X, Check, Clock, AlertCircle, User, Building2, ChevronRight, ChevronLeft, LogOut, Edit3, Trash2, Calendar, Tag, Users, Link, Instagram, FileText, ClipboardList, BarChart3, Settings, Eye, EyeOff, Phone, Copy, CheckCircle2, Circle, Loader2, Search, Mail, Lock, Filter, Bell, LayoutDashboard, ArrowLeft, ListChecks, StickyNote, Pin, ChevronDown } from "lucide-react";
+import { uploadCatalogPdf, MAX_CATALOG_LABEL } from "./src/lib/files.js";
 
 // ─── Brand System V2 ───
 const T = {
@@ -147,9 +148,15 @@ const REPORT_FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.html,.ht
 const VIEWABLE_REPORT_EXTS = ["html", "htm", "web"];
 
 function openStoredFile(dataUrl, fileName) {
-  const ext = fileName.split(".").pop()?.toLowerCase();
-  if (VIEWABLE_REPORT_EXTS.includes(ext)) {
-    const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+  if (!dataUrl) return;
+  // URL pública (Supabase Storage / link externo)
+  if (/^https?:\/\//i.test(dataUrl)) {
+    window.open(dataUrl, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const ext = fileName?.split(".").pop()?.toLowerCase();
+  if (VIEWABLE_REPORT_EXTS.includes(ext) && dataUrl.includes(",")) {
+    const base64 = dataUrl.split(",")[1];
     const binary = atob(base64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -162,7 +169,7 @@ function openStoredFile(dataUrl, fileName) {
   }
   const a = document.createElement("a");
   a.href = dataUrl;
-  a.download = fileName;
+  a.download = fileName || "arquivo";
   a.target = "_blank";
   a.rel = "noopener";
   a.click();
@@ -1077,9 +1084,10 @@ function LoginScreen({ onLogin }) {
 // ─── Client Form ───
 function ClientForm({ initial, onSave, onCancel, hideActions, formId, onValidityChange }) {
   const [c, setC] = useState(initial || emptyClient());
+  const [catalogUploading, setCatalogUploading] = useState(false);
   const set = (k, v) => setC(p => ({ ...p, [k]: v }));
   const updateV = (i, f, v) => { const vs = [...c.vendedores]; vs[i] = { ...vs[i], [f]: v }; set("vendedores", vs); };
-  const valid = c.name && c.company && c.email && c.password;
+  const valid = c.name && c.company && c.email && c.password && !catalogUploading;
   const grid2 = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 };
   const section = (title) => <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 16, marginTop: 8 }}><p style={{ fontSize: 10, fontWeight: 600, color: T.goldMuted, textTransform: "uppercase", letterSpacing: ".08em", margin: "0 0 12px" }}>{title}</p></div>;
   const actions = (
@@ -1090,6 +1098,21 @@ function ClientForm({ initial, onSave, onCancel, hideActions, formId, onValidity
   );
 
   useEffect(() => { onValidityChange?.(!!valid); }, [valid, onValidityChange]);
+
+  const handleCatalogPdf = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    setCatalogUploading(true);
+    try {
+      const { url, fileName } = await uploadCatalogPdf(f, c.id || "tmp");
+      set("catalogo", { type: "pdf", value: url, fileName });
+    } catch (err) {
+      alert(err?.message || `Falha no upload (máx ${MAX_CATALOG_LABEL})`);
+    } finally {
+      setCatalogUploading(false);
+    }
+  };
 
   const fields = (
     <>
@@ -1123,7 +1146,11 @@ function ClientForm({ initial, onSave, onCancel, hideActions, formId, onValidity
         </div>
         {c.catalogo?.type !== "pdf" && <Input value={c.catalogo?.value || ""} onChange={v => set("catalogo", { ...c.catalogo, value: v })} placeholder={c.catalogo?.type === "drive" ? "Link do Drive" : "URL do catálogo"} icon={Link} />}
         {c.catalogo?.type === "pdf" && (c.catalogo?.fileName ? <div style={{ display: "flex", alignItems: "center", gap: 8, background: T.bgInput, borderRadius: 8, padding: "8px 12px", border: `1px solid ${T.border}` }}><FileText size={14} style={{ color: T.gold }} /><span style={{ fontSize: 13, color: T.text, flex: 1 }}>{c.catalogo.fileName}</span><button onClick={() => set("catalogo", { type: "pdf", value: "", fileName: "" })} style={{ background: "none", border: "none", color: T.textMuted, cursor: "pointer" }}><X size={14} /></button></div>
-        : <label style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, background: T.bgInput, border: `2px dashed ${T.border}`, borderRadius: 8, padding: "20px 16px", cursor: "pointer" }}><Plus size={14} style={{ color: T.textMuted }} /><span style={{ fontSize: 13, color: T.textMuted }}>Upload PDF</span><input type="file" accept=".pdf" style={{ display: "none" }} onChange={e => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 4e6) { alert("Máx 4MB"); return; } const r = new FileReader(); r.onload = () => set("catalogo", { type: "pdf", value: r.result, fileName: f.name }); r.readAsDataURL(f); }} /></label>)}
+        : <label style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, background: T.bgInput, border: `2px dashed ${T.border}`, borderRadius: 8, padding: "20px 16px", cursor: catalogUploading ? "wait" : "pointer", opacity: catalogUploading ? .7 : 1 }}>
+            {catalogUploading ? <Loader2 size={14} style={{ color: T.gold, animation: "spin 1s linear infinite" }} /> : <Plus size={14} style={{ color: T.textMuted }} />}
+            <span style={{ fontSize: 13, color: T.textMuted }}>{catalogUploading ? "Enviando PDF..." : `Upload PDF (até ${MAX_CATALOG_LABEL})`}</span>
+            <input type="file" accept=".pdf,application/pdf" disabled={catalogUploading} style={{ display: "none" }} onChange={handleCatalogPdf} />
+          </label>)}
       </div>
       {section("Vendedores")}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", marginTop: -8 }}><Btn variant="ghost" size="sm" onClick={() => set("vendedores", [...c.vendedores, { name: "", phone: "" }])}><Plus size={12} /> Adicionar</Btn></div>
@@ -1705,7 +1732,7 @@ function ClientWorkspace({ client, tasks, reports, isAdmin, labels, statuses, on
             ))}
             <div style={{ background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: 10, padding: 14 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}><FileText size={13} style={{ color: T.textMuted }} /><span style={{ fontSize: 10, color: T.textMuted, textTransform: "uppercase", letterSpacing: ".06em" }}>Catálogo</span></div>
-              {client.catalogo?.type === "pdf" && client.catalogo?.value ? <button onClick={() => { const a = document.createElement("a"); a.href = client.catalogo.value; a.download = client.catalogo.fileName || "catalogo.pdf"; a.click(); }} style={{ fontSize: 13, color: T.gold, background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}><FileText size={13} />{client.catalogo.fileName}</button>
+              {client.catalogo?.type === "pdf" && client.catalogo?.value ? <button onClick={() => openStoredFile(client.catalogo.value, client.catalogo.fileName || "catalogo.pdf")} style={{ fontSize: 13, color: T.gold, background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}><FileText size={13} />{client.catalogo.fileName}</button>
               : client.catalogo?.value ? <a href={client.catalogo.value} target="_blank" rel="noopener" style={{ fontSize: 13, color: T.gold, textDecoration: "none" }}>{client.catalogo.value}</a> : <p style={{ fontSize: 13, color: T.textMuted, margin: 0, fontStyle: "italic" }}>—</p>}
             </div>
           </div>
