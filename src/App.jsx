@@ -3,11 +3,22 @@ import { Loader2 } from "lucide-react";
 import { AuthProvider, useAuth } from "./features/auth/AuthProvider.jsx";
 import LoginScreen from "./features/auth/LoginScreen.jsx";
 import ChangePasswordScreen from "./features/auth/ChangePasswordScreen.jsx";
-import PortalApp from "./features/portal/PortalApp.jsx";
+import AppShell from "./features/layout/AppShell.jsx";
+import MyDayPage from "./features/my-day/MyDayPage.jsx";
+import GeneralPanelPage from "./features/general-panel/GeneralPanelPage.jsx";
+import BoardsListPage, { BoardDetailPage } from "./features/boards/BoardsPage.jsx";
+import { ClientsListPage, ClientWorkspacePage } from "./features/clients/ClientsPage.jsx";
+import AdminPage from "./features/admin/AdminPage.jsx";
+import ClientPortalPage from "./features/client-portal/ClientPortalPage.jsx";
 import { T } from "./theme.js";
 
+function RootRedirect() {
+  const { isClient } = useAuth();
+  return <Navigate to={isClient ? "/portal" : "/meu-dia"} replace />;
+}
+
 function AuthGate() {
-  const { loading, session, profile } = useAuth();
+  const { loading, session, profile, isClient, isStaff } = useAuth();
 
   if (loading) {
     return (
@@ -30,8 +41,38 @@ function AuthGate() {
     return <ChangePasswordScreen />;
   }
 
-  // PortalApp (legado JSON) continua até a Etapa 4; já autenticado via Supabase Auth.
-  return <PortalApp />;
+  if (isClient) {
+    return (
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="/portal" element={<ClientPortalPage />} />
+          <Route path="/" element={<Navigate to="/portal" replace />} />
+          <Route path="*" element={<Navigate to="/portal" replace />} />
+        </Route>
+      </Routes>
+    );
+  }
+
+  if (!isStaff) {
+    return <div style={{ padding: 40, color: T.text }}>Perfil sem permissão. Contate o admin.</div>;
+  }
+
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/" element={<RootRedirect />} />
+        <Route path="/meu-dia" element={<MyDayPage />} />
+        <Route path="/painel-geral" element={<GeneralPanelPage />} />
+        <Route path="/quadros" element={<BoardsListPage />} />
+        <Route path="/quadros/:boardId" element={<BoardDetailPage />} />
+        <Route path="/clientes" element={<ClientsListPage />} />
+        <Route path="/clientes/:clientId/:tab?" element={<ClientWorkspacePage />} />
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/login" element={<Navigate to="/meu-dia" replace />} />
+        <Route path="*" element={<Navigate to="/meu-dia" replace />} />
+      </Route>
+    </Routes>
+  );
 }
 
 export default function App() {
