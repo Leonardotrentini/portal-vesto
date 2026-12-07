@@ -79,3 +79,14 @@ export function addBusinessDays(startKey, days) {
   }
   return dateKey(d);
 }
+
+export function subtractBusinessDays(startKey, days) {
+  const d = new Date(startKey + "T12:00:00");
+  let left = days;
+  while (left > 0) {
+    d.setDate(d.getDate() - 1);
+    const wd = d.getDay();
+    if (wd !== 0 && wd !== 6) left--;
+  }
+  return dateKey(d);
+}
