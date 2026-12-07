@@ -2,7 +2,11 @@ import { supabase } from "../supabase.js";
 
 export async function listPlaybooks() {
   const { data, error } = await supabase.from("playbooks").select("*").order("position");
-  if (error) throw error;
+  if (error) {
+    // Tabela ainda não migrada (v4) — devolve vazio em vez de quebrar a tela
+    if (/schema cache|does not exist|Could not find/i.test(error.message)) return [];
+    throw error;
+  }
   return data || [];
 }
 

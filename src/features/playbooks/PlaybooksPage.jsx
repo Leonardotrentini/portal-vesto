@@ -38,8 +38,16 @@ export default function PlaybooksPage() {
   const [versions, setVersions] = useState([]);
   const { profile } = useAuth();
 
+  const [listError, setListError] = useState("");
+
   const loadList = async () => {
-    setList(await listPlaybooks());
+    try {
+      setListError("");
+      setList(await listPlaybooks());
+    } catch (e) {
+      setList([]);
+      setListError(e.message || "Falha ao carregar playbooks");
+    }
   };
 
   useEffect(() => { loadList(); }, []);
@@ -64,6 +72,12 @@ export default function PlaybooksPage() {
       <aside style={{ width: 280, borderRight: `1px solid ${T.border}`, padding: 16, overflowY: "auto", background: T.bgCard }}>
         <h1 style={{ margin: "0 0 12px", fontFamily: FONT.serif, fontSize: 22, color: T.text }}>Playbooks</h1>
         <Input label="" value={search} onChange={setSearch} placeholder="Buscar…" />
+        {listError && <p style={{ fontSize: 12, color: T.danger, marginTop: 8 }}>{listError}</p>}
+        {!listError && list.length === 0 && (
+          <p style={{ fontSize: 12, color: T.warning, marginTop: 12, lineHeight: 1.45 }}>
+            Nenhum playbook no banco. Aplique <code>supabase/APPLY-V4.sql</code> no SQL Editor do Supabase (seed das 6 páginas).
+          </p>
+        )}
         {filtered.map((p) => (
           <button
             key={p.id}

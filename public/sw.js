@@ -1,5 +1,5 @@
-const CACHE = "vesto-static-v1";
-const ASSETS = ["/", "/meu-dia", "/manifest.webmanifest", "/logo-vesto.png"];
+const CACHE = "vesto-static-v2";
+const ASSETS = ["/manifest.webmanifest", "/logo-vesto.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -16,11 +16,16 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // HTML e navegação: sempre rede (evita login/app velho em cache)
+  if (request.mode === "navigate" || url.pathname === "/" || url.pathname.endsWith(".html")) {
+    event.respondWith(fetch(request).catch(() => caches.match("/")));
+    return;
+  }
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
       return fetch(request).then((res) => {
-        if (res.ok && (url.pathname.endsWith(".js") || url.pathname.endsWith(".css") || url.pathname.includes("assets"))) {
+        if (res.ok && (url.pathname.endsWith(".js") || url.pathname.endsWith(".css") || url.pathname.includes("/assets/"))) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(request, copy));
         }

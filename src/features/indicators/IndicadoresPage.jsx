@@ -5,12 +5,19 @@ import { useAuth } from "../auth/AuthProvider.jsx";
 import { computeIndicators, listIndicatorGoals, upsertIndicatorGoal, upsertSalesWeekly } from "../../lib/api/indicators.js";
 import { todayKey } from "../../lib/dates.js";
 
-function weekStart(d = new Date()) {
+function toKeyLocal(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function weekStartKey(d = new Date()) {
   const x = new Date(d);
   const day = x.getDay();
   const diff = day === 0 ? -6 : 1 - day;
   x.setDate(x.getDate() + diff);
-  return x.toISOString().slice(0, 10);
+  return toKeyLocal(x);
 }
 
 function periodRange(mode) {
@@ -18,13 +25,13 @@ function periodRange(mode) {
   const d = new Date(end + "T12:00:00");
   if (mode === "week") {
     d.setDate(d.getDate() - 6);
-    return { from: d.toISOString().slice(0, 10), to: end };
+    return { from: toKeyLocal(d), to: end };
   }
   if (mode === "month") {
     d.setDate(d.getDate() - 29);
-    return { from: d.toISOString().slice(0, 10), to: end };
+    return { from: toKeyLocal(d), to: end };
   }
-  return { from: weekStart(), to: end };
+  return { from: weekStartKey(), to: end };
 }
 
 function MetricCard({ label, value, target, suffix = "" }) {
@@ -47,7 +54,7 @@ export default function IndicadoresPage() {
   const [goals, setGoals] = useState([]);
   const [adminGoals, setAdminGoals] = useState(false);
   const [salesForm, setSalesForm] = useState({
-    week_start: weekStart(),
+    week_start: weekStartKey(),
     leads: "",
     ligacoes: "",
     calls_agendadas: "",
@@ -55,6 +62,7 @@ export default function IndicadoresPage() {
     fechamentos: "",
     valor_fechado: "",
   });
+  const [loadError, setLoadError] = useState("");
 
   const range = useMemo(() => {
     if (mode === "custom" && customFrom && customTo) return { from: customFrom, to: customTo };
@@ -62,14 +70,27 @@ export default function IndicadoresPage() {
   }, [mode, customFrom, customTo]);
 
   const load = async () => {
-    const m = await computeIndicators({
-      from: range.from,
-      to: range.to,
-      profileId: profile?.id,
-      isAdmin,
-    });
-    setMetrics(m);
-    if (isAdmin) setGoals(await listIndicatorGoals());
+    setLoadError("");
+    try {
+      const m = await computeIndicators({
+        from: range.from,
+        to: range.to,
+        profileId: profile?.id,
+        isAdmin,
+      });
+      setMetrics(m);
+      if (isAdmin) setGoals(await listIndicatorGoals().catch(() => []));
+    } catch (e) {
+      setMetrics({
+        goals: {},
+        period: range,
+        all: { tasks_on_time_pct: null, overdue_avg: 0, checkin_morning_pct: null, checkin_evening_pct: null },
+        accounts: { green_pct: 0, client_charged: 0, no_contact_2d: 0 },
+        gustavo: { creative_on_time_pct: null, first_try_pct: null, library_added: 0 },
+        commercial: { sales_rows: [], totals: { leads: 0, ligacoes: 0, calls_agendadas: 0, show_up: 0, fechamentos: 0, valor_fechado: 0 } },
+      });
+      setLoadError(e.message || "Falha ao carregar indicadores");
+    }
   };
 
   useEffect(() => { if (profile?.id) load(); }, [profile?.id, range.from, range.to, isAdmin]);
@@ -94,6 +115,13 @@ export default function IndicadoresPage() {
       )}
 
       <p style={{ fontSize: 12, color: T.textMuted, marginBottom: 16 }}>{range.from} → {range.to}</p>
+      {loadError && (
+        <p style={{ fontSize: 13, color: T.warning, marginBottom: 16 }}>
+          {/schema cache|does not exist|Could not find/i.test(loadError)
+            ? "Schema v4 incompleto no banco — aplique supabase/APPLY-V4.sql no SQL Editor. Enquanto isso, métricas parciais abaixo."
+            : loadError}
+        </p>
+      )}
 
       {!metrics ? (
         <p style={{ color: T.textMuted }}>Carregando…</p>

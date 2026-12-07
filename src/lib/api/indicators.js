@@ -52,23 +52,47 @@ export async function computeIndicators({ from, to, profileId, isAdmin }) {
   if (!isAdmin && profileId) {
     itemsQ = itemsQ.contains("assignee_ids", [profileId]);
   }
-  const { data: items } = await itemsQ;
+  let { data: items, error: itemsErr } = await itemsQ;
+  if (itemsErr) {
+    // Coluna approved_first_try pode ainda não existir pré-v4
+    let q2 = supabase
+      .from("items")
+      .select("id, due_date, completed_at, status, assignee_ids, client_id, created_at, labels")
+      .eq("archived", false)
+      .gte("due_date", from)
+      .lte("due_date", to);
+    if (!isAdmin && profileId) q2 = q2.contains("assignee_ids", [profileId]);
+    const r2 = await q2;
+    items = r2.data;
+  }
 
   const scoped = items || [];
   const withDue = scoped.filter((i) => i.due_date);
   const onTime = withDue.filter((i) => i.status === "done" && i.completed_at && i.completed_at.slice(0, 10) <= i.due_date);
   const overduePerDay = withDue.filter((i) => i.status !== "done" && i.due_date < to).length;
 
-  let checkinsQ = supabase.from("daily_checkins").select("*").gte("date", from).lte("date", to);
-  if (!isAdmin && profileId) checkinsQ = checkinsQ.eq("profile_id", profileId);
-  const { data: checkins } = await checkinsQ;
+  let checkins = [];
+  {
+    let checkinsQ = supabase.from("daily_checkins").select("*").gte("date", from).lte("date", to);
+    if (!isAdmin && profileId) checkinsQ = checkinsQ.eq("profile_id", profileId);
+    const { data, error } = await checkinsQ;
+    if (!error) checkins = data || [];
+  }
 
   const workDays = daysBetween(from, to);
   const morningDone = (checkins || []).filter((c) => c.morning_at).length;
   const eveningDone = (checkins || []).filter((c) => c.evening_at).length;
 
-  let clientsQ = supabase.from("clients").select("id, health, client_charged_count, last_contact_at, owner_id, executor_id, phase, updated_at");
-  const { data: clients } = await clientsQ;
+  let clients = [];
+  {
+    const r = await supabase.from("clients").select("id, health, client_charged_count, last_contact_at, owner_id, executor_id, phase, updated_at");
+    if (r.error) {
+      const r2 = await supabase.from("clients").select("id, health, last_contact_at, owner_id, executor_id, phase, updated_at");
+      clients = r2.data || [];
+    } else {
+      clients = r.data || [];
+    }
+  }
   let myClients = clients || [];
   if (!isAdmin && profileId) {
     myClients = myClients.filter((c) => c.owner_id === profileId || c.executor_id === profileId);
@@ -79,11 +103,15 @@ export async function computeIndicators({ from, to, profileId, isAdmin }) {
     : 0;
   const charged = myClients.reduce((s, c) => s + (c.client_charged_count || 0), 0);
 
-  const { data: libItems } = await supabase
-    .from("library_items")
-    .select("id, created_at, is_champion")
-    .gte("created_at", from)
-    .lte("created_at", to + "T23:59:59");
+  let libItems = [];
+  {
+    const { data, error } = await supabase
+      .from("library_items")
+      .select("id, created_at, is_champion")
+      .gte("created_at", from)
+      .lte("created_at", to + "T23:59:59");
+    if (!error) libItems = data || [];
+  }
 
   const creativeItems = scoped.filter((i) => (i.labels || []).includes("criativos") || false);
   const creativeOnTime = creativeItems.filter((i) => i.status === "done" && i.due_date && i.completed_at?.slice(0, 10) <= i.due_date);
