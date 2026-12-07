@@ -10,6 +10,10 @@ import BoardsListPage, { BoardDetailPage } from "./features/boards/BoardsPage.js
 import { ClientsListPage, ClientWorkspacePage } from "./features/clients/ClientsPage.jsx";
 import AdminPage from "./features/admin/AdminPage.jsx";
 import ClientPortalPage from "./features/client-portal/ClientPortalPage.jsx";
+import LibraryPage from "./features/library/LibraryPage.jsx";
+import IndicadoresPage from "./features/indicators/IndicadoresPage.jsx";
+import PlaybooksPage from "./features/playbooks/PlaybooksPage.jsx";
+import ContentPage from "./features/content/ContentPage.jsx";
 import { T } from "./theme.js";
 
 function RootRedirect() {
@@ -68,6 +72,11 @@ function AuthGate() {
         <Route path="/clientes" element={<ClientsListPage />} />
         <Route path="/clientes/:clientId/:tab?" element={<ClientWorkspacePage />} />
         <Route path="/admin" element={<AdminPage />} />
+        <Route path="/biblioteca" element={<LibraryPage />} />
+        <Route path="/indicadores" element={<IndicadoresPage />} />
+        <Route path="/playbooks" element={<PlaybooksPage />} />
+        <Route path="/playbooks/:slug" element={<PlaybooksPage />} />
+        <Route path="/conteudo-vesto" element={<ContentPage clientId={null} title="Conteúdo Vesto" />} />
         <Route path="/login" element={<Navigate to="/meu-dia" replace />} />
         <Route path="*" element={<Navigate to="/meu-dia" replace />} />
       </Route>

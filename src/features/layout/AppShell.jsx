@@ -1,11 +1,12 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, BarChart3, ClipboardList, Users, Settings, LogOut, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { LayoutDashboard, BarChart3, ClipboardList, Users, Settings, LogOut, ChevronLeft, ChevronRight, Search, BookOpen, CalendarDays, LineChart, BookMarked } from "lucide-react";
 import { T, FONT, LOGO_URL } from "../../theme.js";
 import { Btn } from "../../components/ui/index.jsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { listClients } from "../../lib/api/clients.js";
 import { listMyNotifications, markRead, markAllRead } from "../../lib/api/notifications.js";
+import GlobalSearch from "./GlobalSearch.jsx";
 
 const SIDEBAR_KEY = "vesto:sidebar-collapsed";
 
@@ -76,6 +77,9 @@ export default function AppShell() {
           <img src={LOGO_URL} alt="Vesto" style={{ height: 40, objectFit: "contain" }} />
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <button type="button" title="Busca (Ctrl+K)" onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: T.textMuted, background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 10px", cursor: "pointer" }}>
+            <Search size={13} /> Buscar
+          </button>
           <span style={{ fontSize: 12, color: T.textSec }}>{profile?.name}</span>
           {notifs.length > 0 && (
             <button
@@ -96,6 +100,10 @@ export default function AppShell() {
             <NavLink to="/painel-geral" style={linkStyle}><BarChart3 size={15} />{!collapsed && "Painel geral"}</NavLink>
             <NavLink to="/quadros" style={linkStyle}><ClipboardList size={15} />{!collapsed && "Quadros"}</NavLink>
             <NavLink to="/clientes" style={linkStyle}><Users size={15} />{!collapsed && "Clientes"}</NavLink>
+            <NavLink to="/biblioteca" style={linkStyle}><BookOpen size={15} />{!collapsed && "Biblioteca"}</NavLink>
+            <NavLink to="/conteudo-vesto" style={linkStyle}><CalendarDays size={15} />{!collapsed && "Conteúdo Vesto"}</NavLink>
+            <NavLink to="/indicadores" style={linkStyle}><LineChart size={15} />{!collapsed && "Indicadores"}</NavLink>
+            <NavLink to="/playbooks" style={linkStyle}><BookMarked size={15} />{!collapsed && "Playbooks"}</NavLink>
             {isAdmin && <NavLink to="/admin" style={linkStyle}><Settings size={15} />{!collapsed && "Administração"}</NavLink>}
           </nav>
           {!collapsed && (
@@ -122,6 +130,7 @@ export default function AppShell() {
           <Outlet />
         </main>
       </div>
+      <GlobalSearch />
     </div>
   );
 }
