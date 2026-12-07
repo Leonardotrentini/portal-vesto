@@ -10,6 +10,10 @@ import { listBoards } from "../../lib/api/boards.js";
 import { toE164BR, formatPhoneBR } from "../../lib/phone.js";
 import { supabase } from "../../lib/supabase.js";
 import { listClients } from "../../lib/api/clients.js";
+import RaioxAdminPanel from "../raiox/RaioxAdminPanel.jsx";
+import RotinaContasAdminPanel from "./RotinaContasAdminPanel.jsx";
+import { getAiMonthlyUsage, invokeAi } from "../../lib/api/ai.js";
+import { listLegacyCredentials, rotateLegacyCredentials } from "../../lib/api/adminUsers.js";
 
 export default function AdminPage() {
   const { isAdmin, profile } = useAuth();
@@ -26,6 +30,13 @@ export default function AdminPage() {
   const [preview, setPreview] = useState("");
   const [waEdit, setWaEdit] = useState(null);
   const [waValue, setWaValue] = useState("");
+  const [aiUsage, setAiUsage] = useState(null);
+  const [aiTestOut, setAiTestOut] = useState("");
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiModel, setAiModel] = useState("gpt-4o-mini");
+  const [legacyOnly, setLegacyOnly] = useState(false);
+  const [legacyUsers, setLegacyUsers] = useState([]);
+  const [rotateResult, setRotateResult] = useState(null);
 
   const load = async () => {
     const [p, c, s, i, b] = await Promise.all([
@@ -39,16 +50,28 @@ export default function AdminPage() {
     setClients(c);
     setSettings(s);
     setIntegration(i);
+    setAiModel(i?.ai_config?.model || "gpt-4o-mini");
     setBoards(b);
+    const usage = await getAiMonthlyUsage().catch(() => null);
+    setAiUsage(usage);
     const { data } = await supabase.from("whatsapp_outbox").select("*, recipient:profiles!recipient_id(name)").order("created_at", { ascending: false }).limit(100);
     setOutbox(data || []);
   };
 
   useEffect(() => { if (isAdmin) load(); }, [isAdmin]);
 
+  useEffect(() => {
+    if (!isAdmin || tab !== "equipe") return;
+    listLegacyCredentials().then((r) => setLegacyUsers(r.users || [])).catch(() => setLegacyUsers([]));
+  }, [isAdmin, tab]);
+
   if (!isAdmin) return <Navigate to="/meu-dia" replace />;
 
-  const filtered = profiles.filter((p) => !roleFilter || p.role === roleFilter);
+  const legacyIds = new Set(legacyUsers.map((u) => u.id));
+  const filtered = profiles.filter((p) => {
+    if (legacyOnly && !legacyIds.has(p.id)) return false;
+    return !roleFilter || p.role === roleFilter;
+  });
 
   const tabs = [
     ["equipe", "Equipe e acessos"],
@@ -56,6 +79,9 @@ export default function AdminPage() {
     ["whatsapp", "Integração WhatsApp"],
     ["log", "Log de mensagens"],
     ["quadros", "Quadros e templates"],
+    ["ia", "Inteligência artificial"],
+    ["raiox", "Raio-X"],
+    ["contas", "Rotina de contas"],
   ];
 
   return (
@@ -93,7 +119,33 @@ export default function AdminPage() {
             }}>Criar acesso</Btn>
           </div>
 
-          <Select label="Filtrar papel" value={roleFilter} onChange={setRoleFilter} options={[{ value: "", label: "Todos" }, { value: "admin", label: "Admin" }, { value: "team", label: "Equipe" }, { value: "client", label: "Cliente" }]} />
+          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+            <Select label="Filtrar papel" value={roleFilter} onChange={setRoleFilter} options={[{ value: "", label: "Todos" }, { value: "admin", label: "Admin" }, { value: "team", label: "Equipe" }, { value: "client", label: "Cliente" }]} />
+            <label style={{ display: "flex", gap: 8, alignItems: "center", color: T.textSec, fontSize: 13, marginTop: 18 }}>
+              <input type="checkbox" checked={legacyOnly} onChange={(e) => setLegacyOnly(e.target.checked)} />
+              Credenciais legadas ({legacyUsers.length})
+            </label>
+            {legacyUsers.length > 0 && (
+              <Btn size="sm" variant="outline" style={{ marginTop: 18 }} onClick={async () => {
+                const res = await rotateLegacyCredentials(legacyUsers.map((u) => u.id));
+                setRotateResult(res.results);
+                load();
+                listLegacyCredentials().then((r) => setLegacyUsers(r.users || []));
+              }}>Gerar novos acessos (todos legados)</Btn>
+            )}
+          </div>
+          {rotateResult && (
+            <div style={{ ...panelStyle, marginBottom: 12 }}>
+              <p style={sectionLabel}>Mensagens geradas</p>
+              {rotateResult.map((r) => (
+                <div key={r.user_id} style={{ marginBottom: 12 }}>
+                  <p style={{ margin: 0, fontSize: 12, color: T.textMuted }}>{r.email}</p>
+                  <pre style={{ whiteSpace: "pre-wrap", fontSize: 12, color: T.text }}>{r.message || r.error}</pre>
+                  {r.message && <Btn size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(r.message)}>Copiar</Btn>}
+                </div>
+              ))}
+            </div>
+          )}
           <div style={{ ...panelStyle, marginTop: 12, padding: 0 }}>
             {filtered.map((p) => (
               <div key={p.id} style={{ display: "grid", gridTemplateColumns: "1.2fr 1.4fr 80px 1fr 1fr auto", gap: 8, padding: "12px 14px", borderBottom: `1px solid ${T.border}`, fontSize: 12, color: T.text, alignItems: "center" }}>
@@ -208,6 +260,56 @@ export default function AdminPage() {
         </div>
       )}
 
+      {tab === "ia" && integration && (
+        <div style={panelStyle}>
+          <p style={sectionLabel}>Configuração</p>
+          <Select label="Modelo padrão" value={aiModel} onChange={setAiModel} options={[
+            { value: "gpt-4o-mini", label: "gpt-4o-mini (recomendado)" },
+            { value: "gpt-4o", label: "gpt-4o" },
+          ]} />
+          <div style={{ height: 10 }} />
+          <Input label="ai_config JSON" textarea value={JSON.stringify({ ...(integration.ai_config || {}), model: aiModel }, null, 2)} onChange={(v) => {
+            try {
+              const parsed = JSON.parse(v);
+              setAiModel(parsed.model || "gpt-4o-mini");
+              setIntegration((i) => ({ ...i, ai_config: parsed }));
+            } catch { /* edição parcial */ }
+          }} />
+          <Btn style={{ marginTop: 12 }} onClick={() => updateIntegrationSettings({ ...integration, ai_config: { ...(integration.ai_config || {}), model: aiModel } }).then(load)}>Salvar IA</Btn>
+
+          <div style={{ marginTop: 24 }}>
+            <p style={sectionLabel}>Uso no mês</p>
+            {aiUsage ? (
+              <p style={{ color: T.textSec, fontSize: 13 }}>
+                {aiUsage.runs} execuções · {aiUsage.total_tokens.toLocaleString("pt-BR")} tokens · ~US$ {aiUsage.cost_usd.toFixed(4)}
+              </p>
+            ) : (
+              <p style={{ color: T.textMuted, fontSize: 13 }}>Sem dados ou migração 008 pendente.</p>
+            )}
+          </div>
+
+          <div style={{ marginTop: 20 }}>
+            <p style={sectionLabel}>Teste rápido</p>
+            <Btn variant="outline" disabled={aiTesting} onClick={async () => {
+              setAiTesting(true);
+              setAiTestOut("");
+              try {
+                const res = await invokeAi({ task: "test", prompt: "Responda em português que o teste do Portal Vesto está OK." });
+                setAiTestOut(res.content || JSON.stringify(res));
+                await load();
+              } catch (e) {
+                setAiTestOut(e.message || String(e));
+              } finally {
+                setAiTesting(false);
+              }
+            }}>{aiTesting ? "Testando…" : "Testar IA"}</Btn>
+            {aiTestOut && (
+              <pre style={{ marginTop: 12, whiteSpace: "pre-wrap", color: T.textSec, fontSize: 12, background: T.bgInput, padding: 12, borderRadius: 8 }}>{aiTestOut}</pre>
+            )}
+          </div>
+        </div>
+      )}
+
       {tab === "quadros" && (
         <div style={panelStyle}>
           {boards.map((b) => (
@@ -217,6 +319,10 @@ export default function AdminPage() {
           ))}
         </div>
       )}
+
+      {tab === "raiox" && <RaioxAdminPanel />}
+
+      {tab === "contas" && <RotinaContasAdminPanel />}
 
       <Modal open={Boolean(tempPass)} onClose={() => setTempPass(null)} title="Senha temporária" footer={<Btn onClick={() => navigator.clipboard.writeText(`Seu acesso ao Portal Vesto:\n${tempPass.email}\nSenha: ${tempPass.temporary_password}\n${settings?.portal_base_url || ""}/login`)}>Copiar mensagem</Btn>}>
         {tempPass && (
