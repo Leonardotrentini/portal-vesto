@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { T, FONT } from "../../theme.js";
-import { panelStyle, sectionLabel, Btn, EmptyState } from "../../components/ui/index.jsx";
+import { panelStyle, sectionLabel, Btn, EmptyState, Modal, Input } from "../../components/ui/index.jsx";
 import { LayoutDashboard } from "lucide-react";
 import { listStaff } from "../../lib/api/profiles.js";
 import { listClients } from "../../lib/api/clients.js";
@@ -21,6 +21,8 @@ export default function GeneralPanelPage() {
   const [day, setDay] = useState(todayKey());
   const [mode, setMode] = useState("pessoa");
   const [loading, setLoading] = useState(true);
+  const [newTaskFor, setNewTaskFor] = useState(null);
+  const [newTaskTitle, setNewTaskTitle] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -129,13 +131,7 @@ export default function GeneralPanelPage() {
                   <p style={{ margin: "4px 0 0", fontSize: 11, color: daysUntilDeadline(it.due_date || day) < 0 ? T.danger : T.textMuted }}>{it.clients?.company || "Interna"}</p>
                 </div>
               ))}
-              <Btn size="sm" variant="outline" style={{ width: "100%", marginTop: 8 }} onClick={async () => {
-                const title = window.prompt("Título da tarefa");
-                if (!title || !teamBoard) return;
-                await createItem({ board_id: teamBoard.id, title, assignee_ids: [p.id], due_date: day, status: "todo", priority: "media", created_by: profile.id });
-                const { data } = await supabase.from("items").select("*, clients(company), boards(name)").eq("archived", false).or(`due_date.eq.${day},and(due_date.lt.${day},status.neq.done)`);
-                setItems(data || []);
-              }}>+ Tarefa</Btn>
+              <Btn size="sm" variant="outline" style={{ width: "100%", marginTop: 8 }} onClick={() => { setNewTaskFor(p); setNewTaskTitle(""); }}>+ Tarefa</Btn>
             </div>
           ))}
         </div>
@@ -151,6 +147,26 @@ export default function GeneralPanelPage() {
           ))}
         </div>
       )}
+
+      <Modal
+        open={Boolean(newTaskFor)}
+        onClose={() => setNewTaskFor(null)}
+        title={newTaskFor ? `Nova tarefa — ${newTaskFor.name}` : "Nova tarefa"}
+        footer={
+          <>
+            <Btn variant="secondary" onClick={() => setNewTaskFor(null)}>Cancelar</Btn>
+            <Btn onClick={async () => {
+              if (!newTaskTitle.trim() || !teamBoard || !newTaskFor) return;
+              await createItem({ board_id: teamBoard.id, title: newTaskTitle.trim(), assignee_ids: [newTaskFor.id], due_date: day, status: "todo", priority: "media", created_by: profile.id });
+              setNewTaskFor(null);
+              const { data } = await supabase.from("items").select("*, clients(company), boards(name)").eq("archived", false).or(`due_date.eq.${day},and(due_date.lt.${day},status.neq.done)`);
+              setItems(data || []);
+            }}>Criar</Btn>
+          </>
+        }
+      >
+        <Input label="Título" value={newTaskTitle} onChange={setNewTaskTitle} placeholder="O que precisa ser feito?" />
+      </Modal>
 
       <div style={{ ...panelStyle, marginTop: 20 }}>
         <p style={sectionLabel}>Saúde das contas</p>

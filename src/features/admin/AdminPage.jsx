@@ -24,6 +24,8 @@ export default function AdminPage() {
   const [newUser, setNewUser] = useState({ name: "", email: "", role: "team", job_title: "", whatsapp: "", client_id: "" });
   const [tempPass, setTempPass] = useState(null);
   const [preview, setPreview] = useState("");
+  const [waEdit, setWaEdit] = useState(null);
+  const [waValue, setWaValue] = useState("");
 
   const load = async () => {
     const [p, c, s, i, b] = await Promise.all([
@@ -101,12 +103,7 @@ export default function AdminPage() {
                 <span>{p.job_title || "—"}</span>
                 <span>{p.whatsapp ? formatPhoneBR(p.whatsapp) : "—"}</span>
                 <div style={{ display: "flex", gap: 6 }}>
-                  <Btn size="sm" variant="outline" onClick={async () => {
-                    const phone = window.prompt("WhatsApp", p.whatsapp ? formatPhoneBR(p.whatsapp) : "");
-                    if (phone == null) return;
-                    await updateProfile({ user_id: p.id, whatsapp: toE164BR(phone) });
-                    load();
-                  }}>WhatsApp</Btn>
+                  <Btn size="sm" variant="outline" onClick={() => { setWaEdit(p); setWaValue(p.whatsapp ? formatPhoneBR(p.whatsapp) : ""); }}>WhatsApp</Btn>
                   <Btn size="sm" variant="outline" onClick={async () => {
                     const res = await resetPassword({ user_id: p.id });
                     setTempPass(res);
@@ -229,6 +226,24 @@ export default function AdminPage() {
             <p style={{ fontSize: 18, color: T.text }}>{tempPass.temporary_password}</p>
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={Boolean(waEdit)}
+        onClose={() => setWaEdit(null)}
+        title={`WhatsApp — ${waEdit?.name || ""}`}
+        footer={
+          <>
+            <Btn variant="secondary" onClick={() => setWaEdit(null)}>Cancelar</Btn>
+            <Btn onClick={async () => {
+              await updateProfile({ user_id: waEdit.id, whatsapp: toE164BR(waValue) });
+              setWaEdit(null);
+              load();
+            }}>Salvar</Btn>
+          </>
+        }
+      >
+        <Input label="Número" value={waValue} onChange={setWaValue} placeholder="(47) 99999-9999" />
       </Modal>
     </div>
   );

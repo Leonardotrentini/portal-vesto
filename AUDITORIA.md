@@ -20,12 +20,12 @@ Escopo: etapas 1–10 do prompt v3
 | Item | Status | Detalhe |
 |---|---|---|
 | Script `scripts/migrate-v3.mjs` | ✅ | Criado, idempotente via `legacy_id`, `--dry-run`, backup em `backups/` + `portal_storage_backup` |
-| `migrate-v3.mjs --dry-run` (execução real) | ❌ | Não executado: conexão Postgres falhou (`ENOENT` no host direto; pooler retornou `tenant/user not found`). Precisa `DATABASE_POOLER_URL` válida / projeto ativo |
-| Execução real da migração | ❌ | Bloqueada pelo mesmo motivo |
-| Contagens JSON vs tabelas | ❌ | Pendente da execução |
-| Clientes `credentials_legacy=true` | ⚠️ | Serão listados no relatório `backups/migracao-v3-relatorio.json` após rodar a migração (só e-mails) |
+| `migrate-v3.mjs --dry-run` (execução real) | ✅ | Executado em 2026-12-07: 23 clientes, 4 itens, 5 relatórios, 0 erros |
+| Execução real da migração | ✅ | Schema `003` aplicado no SQL Editor + `npm run migrate:v3` OK (28 arquivos no Storage) |
+| Contagens JSON vs tabelas | ✅ | Dry-run e real batendo (23/4/5) |
+| Clientes `credentials_legacy=true` | ✅ | 23 e-mails listados em `backups/migracao-v3-relatorio.json` (rotacionar depois) |
 
-**Ação do Leo:** corrigir URI do Session Pooler no `.env.local`, aplicar `003_schema_v3.sql` no SQL Editor, depois `npm run migrate:v3:dry` e `npm run migrate:v3`.
+**Corrigido em 2026-12-07:** pooler configurado, `003_schema_v3.sql` aplicado, migração de dados concluída.
 
 ---
 
