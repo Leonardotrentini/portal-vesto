@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Plus, LayoutDashboard } from "lucide-react";
+import { Plus, LayoutDashboard, Zap } from "lucide-react";
 import { T, FONT } from "../../theme.js";
 import { Btn, Modal, Input, Select, EmptyState, panelStyle, sectionLabel } from "../../components/ui/index.jsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
@@ -9,6 +9,7 @@ import { createItem, updateItem, subscribeItems } from "../../lib/api/items.js";
 import { listStaff } from "../../lib/api/profiles.js";
 import { listClients } from "../../lib/api/clients.js";
 import ItemDrawer from "./ItemDrawer.jsx";
+import BoardAutomationsPanel from "./BoardAutomationsPanel.jsx";
 
 export function BoardsListPage() {
   const { profile, isAdmin } = useAuth();
@@ -97,6 +98,7 @@ export function BoardDetailPage() {
   const [staff, setStaff] = useState([]);
   const [clients, setClients] = useState([]);
   const [selected, setSelected] = useState(null);
+  const [automationsOpen, setAutomationsOpen] = useState(false);
   const [error, setError] = useState("");
 
   const reload = async () => {
@@ -157,6 +159,7 @@ export function BoardDetailPage() {
           <h1 style={{ margin: 0, fontFamily: FONT.serif, fontSize: 24, color: T.text }}>{board.name}</h1>
           {board.description && <p style={{ margin: "4px 0 0", fontSize: 12, color: T.textMuted }}>{board.description}</p>}
         </div>
+        <Btn variant="outline" size="sm" onClick={() => setAutomationsOpen(true)}><Zap size={14} /> Automações</Btn>
         {["table", "kanban", "calendar"].map((v) => (
           <button key={v} type="button" onClick={() => setView(v)} style={{ padding: "6px 12px", borderRadius: 99, border: `1px solid ${view === v ? T.goldBorder : T.border}`, background: view === v ? T.goldDim : "transparent", color: view === v ? T.gold : T.textMuted, cursor: "pointer", fontSize: 12 }}>
             {v === "table" ? "Tabela" : v === "kanban" ? "Kanban" : "Calendário"}
@@ -177,7 +180,7 @@ export function BoardDetailPage() {
               <div style={{ border: `1px solid ${T.border}`, borderRadius: 10, overflow: "hidden" }}>
                 {groupItems.map((it) => (
                   <button key={it.id} type="button" onClick={() => setSearchParams({ item: it.id })} style={{ display: "grid", gridTemplateColumns: "1.5fr 120px 120px 110px", gap: 8, width: "100%", textAlign: "left", padding: "10px 12px", background: T.bgCard, border: "none", borderBottom: `1px solid ${T.border}`, cursor: "pointer", color: T.text, fontSize: 13 }}>
-                    <span>{it.title}</span>
+                    <span>{it.recurrence_id ? "🔁 " : ""}{it.title}</span>
                     <select value={it.status} onClick={(e) => e.stopPropagation()} onChange={(e) => updateItem(it.id, { status: e.target.value }).then(reload)} style={{ background: T.bgInput, border: `1px solid ${T.border}`, color: T.text, borderRadius: 6, fontSize: 11 }}>
                       {(statusOptions.length ? statusOptions : [{ key: it.status, label: it.status }]).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
                     </select>
@@ -242,6 +245,13 @@ export function BoardDetailPage() {
       </div>
 
       <ItemDrawer item={selected} open={Boolean(selected)} onClose={() => { setSearchParams({}); setSelected(null); }} onSaved={reload} />
+      <BoardAutomationsPanel
+        open={automationsOpen}
+        onClose={() => setAutomationsOpen(false)}
+        boardId={boardId}
+        bundle={bundle}
+        staff={staff}
+      />
     </div>
   );
 }
