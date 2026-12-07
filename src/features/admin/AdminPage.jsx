@@ -14,6 +14,7 @@ import RaioxAdminPanel from "../raiox/RaioxAdminPanel.jsx";
 import RotinaContasAdminPanel from "./RotinaContasAdminPanel.jsx";
 import { getAiMonthlyUsage, invokeAi } from "../../lib/api/ai.js";
 import { listLegacyCredentials, rotateLegacyCredentials } from "../../lib/api/adminUsers.js";
+import { listIndicatorGoals, upsertIndicatorGoal } from "../../lib/api/indicators.js";
 
 export default function AdminPage() {
   const { isAdmin, profile } = useAuth();
@@ -37,6 +38,7 @@ export default function AdminPage() {
   const [legacyOnly, setLegacyOnly] = useState(false);
   const [legacyUsers, setLegacyUsers] = useState([]);
   const [rotateResult, setRotateResult] = useState(null);
+  const [goals, setGoals] = useState([]);
 
   const load = async () => {
     const [p, c, s, i, b] = await Promise.all([
@@ -65,6 +67,11 @@ export default function AdminPage() {
     listLegacyCredentials().then((r) => setLegacyUsers(r.users || [])).catch(() => setLegacyUsers([]));
   }, [isAdmin, tab]);
 
+  useEffect(() => {
+    if (!isAdmin || tab !== "metas") return;
+    listIndicatorGoals().then(setGoals).catch(() => setGoals([]));
+  }, [isAdmin, tab]);
+
   if (!isAdmin) return <Navigate to="/meu-dia" replace />;
 
   const legacyIds = new Set(legacyUsers.map((u) => u.id));
@@ -82,6 +89,7 @@ export default function AdminPage() {
     ["ia", "Inteligência artificial"],
     ["raiox", "Raio-X"],
     ["contas", "Rotina de contas"],
+    ["metas", "Metas"],
   ];
 
   return (
@@ -323,6 +331,36 @@ export default function AdminPage() {
       {tab === "raiox" && <RaioxAdminPanel />}
 
       {tab === "contas" && <RotinaContasAdminPanel />}
+
+      {tab === "metas" && (
+        <div style={panelStyle}>
+          <p style={sectionLabel}>Metas dos indicadores</p>
+          {goals.length === 0 && <p style={{ color: T.textMuted, fontSize: 13 }}>Nenhuma meta carregada (aplique a migration 013).</p>}
+          {goals.map((g) => (
+            <div key={g.key} style={{ display: "grid", gridTemplateColumns: "1.6fr 140px auto", gap: 10, alignItems: "end", marginBottom: 12 }}>
+              <div>
+                <p style={{ margin: 0, fontSize: 13, color: T.text }}>{g.label}</p>
+                <p style={{ margin: "2px 0 0", fontSize: 11, color: T.textMuted }}>{g.key}{g.role_scope ? ` · ${g.role_scope}` : ""}</p>
+              </div>
+              <Input
+                label="Meta"
+                type="number"
+                value={String(g.target ?? "")}
+                onChange={(v) => setGoals((all) => all.map((x) => (x.key === g.key ? { ...x, target: Number(v) } : x)))}
+              />
+              <Btn
+                size="sm"
+                onClick={async () => {
+                  const saved = await upsertIndicatorGoal(g.key, { label: g.label, target: Number(g.target), role_scope: g.role_scope || null });
+                  setGoals((all) => all.map((x) => (x.key === g.key ? saved : x)));
+                }}
+              >
+                Salvar
+              </Btn>
+            </div>
+          ))}
+        </div>
+      )}
 
       <Modal open={Boolean(tempPass)} onClose={() => setTempPass(null)} title="Senha temporária" footer={<Btn onClick={() => navigator.clipboard.writeText(`Seu acesso ao Portal Vesto:\n${tempPass.email}\nSenha: ${tempPass.temporary_password}\n${settings?.portal_base_url || ""}/login`)}>Copiar mensagem</Btn>}>
         {tempPass && (
