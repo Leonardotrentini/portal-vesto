@@ -1,5 +1,6 @@
 /**
- * Garante admins Leo e Raul no Supabase.
+ * Cria/atualiza os 4 usuários iniciais da equipe no Auth + profiles.
+ * Imprime senhas temporárias UMA VEZ.
  * Uso: node scripts/seed-admins.mjs
  */
 import { createClient } from "@supabase/supabase-js";
@@ -7,62 +8,93 @@ import { loadEnv } from "./load-env.mjs";
 
 loadEnv();
 
-const STORAGE_KEY = "vesto:portal-v2";
-const DEFAULT_ADMINS = [
-  { id: "admin-leo", email: "leo@vesto.com", password: "Vesto@123", name: "Leo" },
-  { id: "admin-raul", email: "raul@vesto.com", password: "Vesto@123", name: "Raul" },
+const TEAM = [
+  { email: "leo@vesto.com", name: "Leo", role: "admin", job_title: "Produto, processos e closer", morning: true, closing: true },
+  { email: "raul@vesto.com", name: "Raul", role: "admin", job_title: "Pré-venda e contas", morning: false, closing: false },
+  { email: "thiago@vesto.com", name: "Thiago", role: "team", job_title: "Gestor de tráfego", morning: false, closing: false },
+  { email: "gutinho@vesto.com", name: "Gustavo", role: "team", job_title: "Creator / Editor", morning: false, closing: false },
 ];
 
+function strongTempPassword() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+  let out = "";
+  for (let i = 0; i < 14; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out + "Aa1!";
+}
+
 const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !key) {
-  console.error("❌ Credenciais Supabase ausentes");
+  console.error("❌ SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY são obrigatórios");
   process.exit(1);
 }
 
-const supabase = createClient(url, key, { auth: { persistSession: false } });
+const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
-function normalizeAdmins(admins) {
-  const list = Array.isArray(admins) ? [...admins] : [];
-  for (const def of DEFAULT_ADMINS) {
-    const email = def.email.toLowerCase();
-    const idx = list.findIndex(a => a.email?.toLowerCase().trim() === email);
-    if (idx === -1) list.push({ ...def });
-    else list[idx] = { ...def, ...list[idx], id: list[idx].id || def.id, email: def.email, password: def.password, name: list[idx].name || def.name };
+console.log("Criando usuários da equipe...\n");
+const printed = [];
+
+for (const member of TEAM) {
+  const { data: list } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
+  const existing = list?.users?.find((u) => u.email?.toLowerCase() === member.email);
+
+  let userId = existing?.id;
+  let tempPassword = null;
+
+  if (!userId) {
+    tempPassword = strongTempPassword();
+    const { data, error } = await admin.auth.admin.createUser({
+      email: member.email,
+      password: tempPassword,
+      email_confirm: true,
+      user_metadata: { name: member.name },
+      app_metadata: { role: member.role },
+    });
+    if (error) {
+      console.error(`❌ ${member.email}:`, error.message);
+      continue;
+    }
+    userId = data.user.id;
   }
-  return list;
+
+  const { error: pErr } = await admin.from("profiles").upsert({
+    id: userId,
+    email: member.email,
+    name: member.name,
+    role: member.role,
+    job_title: member.job_title,
+    active: true,
+    must_change_password: Boolean(tempPassword),
+    notify_prefs: {
+      task_assigned: true,
+      task_due_today: true,
+      task_overdue: true,
+      morning_personal: true,
+      receives_morning_report: member.morning,
+      receives_closing_report: member.closing,
+    },
+  });
+  if (pErr) {
+    console.error(`❌ profile ${member.email}:`, pErr.message);
+    continue;
+  }
+
+  if (tempPassword) {
+    printed.push({ email: member.email, name: member.name, temporary_password: tempPassword });
+    console.log(`✅ ${member.name} <${member.email}> criado`);
+  } else {
+    console.log(`↷ ${member.name} <${member.email}> já existia — profile atualizado`);
+  }
 }
 
-const { data: row, error } = await supabase.from("portal_storage").select("value").eq("key", STORAGE_KEY).maybeSingle();
-if (error) {
-  console.error("❌ Erro ao ler portal:", error.message);
-  process.exit(1);
-}
-
-const value = row?.value || {
-  clients: {},
-  tasks: {},
-  reports: {},
-  events: [],
-  adminName: "",
-  adminNotes: [],
-  adminChecklist: [],
-};
-
-value.admins = normalizeAdmins(value.admins);
-
-const { error: upsertErr } = await supabase.from("portal_storage").upsert(
-  { key: STORAGE_KEY, value, updated_at: new Date().toISOString() },
-  { onConflict: "key" }
-);
-
-if (upsertErr) {
-  console.error("❌ Erro ao salvar admins:", upsertErr.message);
-  process.exit(1);
-}
-
-console.log("✅ Admins configurados no Supabase:");
-for (const a of value.admins.filter(a => DEFAULT_ADMINS.some(d => d.email === a.email?.toLowerCase()))) {
-  console.log(`   • ${a.email} (${a.name})`);
+if (printed.length) {
+  console.log("\n════════════════════════════════════════");
+  console.log("SENHAS TEMPORÁRIAS (copie agora — não serão mostradas de novo)");
+  console.log("════════════════════════════════════════");
+  for (const row of printed) {
+    console.log(`${row.name} | ${row.email} | ${row.temporary_password}`);
+  }
+  console.log("════════════════════════════════════════\n");
+} else {
+  console.log("\nNenhum usuário novo. Senhas não foram rotacionadas.");
 }

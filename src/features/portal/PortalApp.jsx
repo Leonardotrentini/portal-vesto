@@ -5,7 +5,8 @@ import { storageStatus } from "../../lib/storage.js";
 import { T, FONT, LOGO_URL } from "../../theme.js";
 import { getGreeting, dateKey, formatDayLabel, daysUntilDeadline, isOverdue as isOverdueDate, deadlineText, deadlineStyle as deadlineStyleFn, timeAgo } from "../../lib/dates.js";
 import { Badge, Btn, Input, Select, Modal, Drawer, EmptyState, GoldLine, panelStyle, sectionLabel, s } from "../../components/ui/index.jsx";
-import { useNavigate, useParams, useSearchParams, useLocation, Navigate, Routes, Route, Outlet } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams, useLocation, Navigate } from "react-router-dom";
+import { useAuth } from "../auth/AuthProvider.jsx";
 
 const STORAGE_KEY = "vesto:portal-v2";
 const READ_NOTIFS_KEY = "vesto:notifications-read";
@@ -1683,12 +1684,21 @@ function ClientWorkspace({ client, tasks, reports, isAdmin, labels, statuses, on
 export default function PortalApp() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const itemId = searchParams.get("item");
+  const { profile, signOut, isClient, isStaff, isAdmin } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(emptyData());
-  const [auth, setAuth] = useState(null);
+  const auth = profile ? {
+    role: profile.role === "client" ? "client" : "admin",
+    adminId: profile.role === "client" ? null : (profile.email?.startsWith("raul") ? "admin-raul" : "admin-leo"),
+    adminName: profile.name,
+    adminEmail: profile.email,
+    clientId: profile.client_id,
+    profileId: profile.id,
+    staffRole: profile.role,
+  } : null;
   const [showNewClient, setShowNewClient] = useState(false);
   const [newClientValid, setNewClientValid] = useState(false);
   const [savingClient, setSavingClient] = useState(false);
@@ -1714,33 +1724,15 @@ export default function PortalApp() {
     }
   }, []);
 
-  const handleLogin = (email, password) => {
-    const admin = findAdmin(data, email, password);
-    if (admin) {
-      setAuth({ role: "admin", adminId: admin.id, adminName: admin.name, adminEmail: admin.email });
-      navigate("/meu-dia", { replace: true });
-      return;
-    }
-    const client = Object.values(data.clients).find(c => c.email?.toLowerCase().trim() === email.toLowerCase().trim() && c.password === password);
-    if (client) {
-      setAuth({ role: "client", clientId: client.id });
-      navigate("/portal", { replace: true });
-      return;
-    }
-    return false;
-  };
+  const handleLogin = () => false;
 
   const handleSaveAdminName = (name) => {
     if (!auth?.adminId) return;
     const admins = (data.admins || DEFAULT_ADMINS).map(a => a.id === auth.adminId ? { ...a, name } : a);
     persist({ ...data, admins, adminName: name });
-    setAuth(prev => ({ ...prev, adminName: name }));
   };
 
-  const handleLogout = () => {
-    setAuth(null);
-    navigate("/login", { replace: true });
-  };
+  const handleLogout = async () => { await signOut(); navigate("/login", { replace: true }); };
 
   const goClient = (id, tab) => {
     if (tab) setAdminTab(tab);
@@ -1795,17 +1787,14 @@ export default function PortalApp() {
     return <div style={{ minHeight: "100vh", background: T.bg, display: "flex", alignItems: "center", justifyContent: "center" }}><Loader2 size={24} style={{ color: T.gold, animation: "spin 1s linear infinite" }} /></div>;
   }
 
-  if (!auth) {
-    if (location.pathname !== "/login") return <Navigate to="/login" replace />;
-    return <LoginScreen onLogin={handleLogin} />;
-  }
+  if (!auth) return <Navigate to="/login" replace />;
 
-  if (auth.role === "client") {
+  if (auth.role === "client" || isClient) {
     if (location.pathname === "/login") return <Navigate to="/portal" replace />;
     if (location.pathname === "/") return <Navigate to="/portal" replace />;
     if (!location.pathname.startsWith("/portal")) return <Navigate to="/portal" replace />;
-    const client = data.clients[auth.clientId];
-    if (!client) return <LoginScreen onLogin={handleLogin} />;
+    const client = data.clients[auth.clientId] || Object.values(data.clients || {}).find(c => c.email?.toLowerCase() === profile?.email?.toLowerCase());
+    if (!client) return <div style={{ padding: 40, color: T.text }}>Cliente não encontrado nos dados locais. Rode a migração v3.</div>;
     const clientNotifs = unreadNotifs(getClientNotifications(data, client.id));
     return (
       <div style={{ minHeight: "100vh", background: T.bg, display: "flex", flexDirection: "column" }}>
