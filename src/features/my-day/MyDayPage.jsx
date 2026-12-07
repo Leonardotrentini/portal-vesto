@@ -10,6 +10,7 @@ import { listClients } from "../../lib/api/clients.js";
 import { listBoards } from "../../lib/api/boards.js";
 import { supabase } from "../../lib/supabase.js";
 import ItemDrawer from "../boards/ItemDrawer.jsx";
+import CheckinCards from "./CheckinCards.jsx";
 
 export default function MyDayPage() {
   const { profile } = useAuth();
@@ -183,6 +184,7 @@ export default function MyDayPage() {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <CheckinCards profileId={profile?.id} todayItems={items} onRefresh={load} />
           <div style={panelStyle}>
             <p style={sectionLabel}>Meus clientes</p>
             {myClients.length === 0 ? (
