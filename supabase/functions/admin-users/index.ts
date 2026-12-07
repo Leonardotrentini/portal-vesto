@@ -143,6 +143,59 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
+    if (action === "list_legacy_credentials") {
+      const { data: listData, error: listErr } = await admin.auth.admin.listUsers({ perPage: 1000 });
+      if (listErr) return json({ error: listErr.message }, 400);
+      const legacy = (listData.users || []).filter((u) => u.app_metadata?.credentials_legacy === true);
+      const ids = legacy.map((u) => u.id);
+      const { data: profs } = await admin.from("profiles").select("id, name, email, client_id, clients(company)").in("id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]);
+      const byId = Object.fromEntries((profs || []).map((p) => [p.id, p]));
+      return json({
+        users: legacy.map((u) => ({
+          id: u.id,
+          email: u.email,
+          name: byId[u.id]?.name || u.user_metadata?.name,
+          client_id: byId[u.id]?.client_id,
+          company: byId[u.id]?.clients?.company,
+        })),
+      });
+    }
+
+    if (action === "rotate_legacy_credentials") {
+      const user_ids = (body.user_ids as string[]) || [];
+      if (!user_ids.length) return json({ error: "user_ids obrigatório" }, 400);
+      const settings = await admin.from("app_settings").select("portal_base_url").eq("id", 1).maybeSingle();
+      const baseUrl = settings.data?.portal_base_url || "https://portalvesto.vercel.app";
+      const results: { user_id: string; email?: string; temporary_password?: string; message?: string; error?: string }[] = [];
+
+      for (const user_id of user_ids) {
+        try {
+          const tempPassword = strongTempPassword();
+          const { data: existingUser } = await admin.auth.admin.getUserById(user_id);
+          const meta = { ...(existingUser.user?.app_metadata || {}), credentials_legacy: false };
+          const { error: updErr } = await admin.auth.admin.updateUserById(user_id, {
+            password: tempPassword,
+            app_metadata: meta,
+          });
+          if (updErr) throw updErr;
+          await admin.from("profiles").update({ must_change_password: true }).eq("id", user_id);
+          const { data: p } = await admin.from("profiles").select("email,name,clients(company)").eq("id", user_id).maybeSingle();
+          const first = (p?.name || "tudo bem").split(" ")[0];
+          const message =
+            `Opa ${first}, tudo bom?\n\nAtualizamos o portal da Vesto — seu acesso novo:\n\n🔗 ${baseUrl}/login\n📧 ${p?.email}\n🔑 Senha: ${tempPassword}\n\nNa primeira entrada o sistema pede para você criar uma senha sua. Qualquer coisa, chama a gente no grupo.`;
+          results.push({
+            user_id,
+            email: p?.email,
+            temporary_password: tempPassword,
+            message,
+          });
+        } catch (e) {
+          results.push({ user_id, error: e?.message || String(e) });
+        }
+      }
+      return json({ ok: true, results });
+    }
+
     return json({ error: `Ação desconhecida: ${action}` }, 400);
   } catch (e) {
     return json({ error: e?.message || String(e) }, 500);

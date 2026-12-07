@@ -98,6 +98,81 @@ if (clients.admin) {
   row("admin lê integration_settings", Boolean(integ), "");
 }
 
+// ——— v4 tables ———
+async function countRows(client, table, query = (q) => q.select("id").limit(5)) {
+  const { data, error } = await query(client.from(table));
+  return { n: data?.length || 0, error };
+}
+
+if (clients.clientA) {
+  const denyTables = [
+    "client_contracts",
+    "account_snapshots",
+    "library_items",
+    "ai_runs",
+    "anomaly_rules",
+    "item_recurrences",
+    "board_automations",
+    "automation_runs",
+    "automation_events",
+    "playbooks",
+    "playbook_versions",
+    "daily_checkins",
+    "sales_weekly",
+    "indicator_goals",
+  ];
+  for (const t of denyTables) {
+    const { n, error } = await countRows(clients.clientA, t);
+    row(`cliente não vê ${t}`, Boolean(error) || n === 0, error?.message || `rows=${n}`);
+  }
+
+  const { data: drafts } = await clients.clientA
+    .from("raiox_sessions")
+    .select("id,status")
+    .eq("status", "rascunho")
+    .limit(5);
+  row("cliente não vê raiox rascunho", !drafts?.length, `rows=${drafts?.length || 0}`);
+
+  const { data: pub } = await clients.clientA
+    .from("raiox_sessions")
+    .select("id,status,client_id")
+    .eq("status", "publicado")
+    .limit(20);
+  const { data: aProf } = await clients.clientA.from("profiles").select("client_id").maybeSingle();
+  const foreignRaiox = (pub || []).filter((s) => s.client_id !== aProf?.client_id);
+  row("cliente A não vê Raio-X de outro cliente", foreignRaiox.length === 0, `foreign=${foreignRaiox.length}`);
+
+  const { data: plans } = await clients.clientA.from("content_plans").select("id,client_id,status").limit(50);
+  const foreignPlans = (plans || []).filter((p) => p.client_id !== aProf?.client_id);
+  row("cliente A não vê cronograma de outro cliente", foreignPlans.length === 0, `foreign=${foreignPlans.length}`);
+}
+
+if (clients.team) {
+  const { n, error } = await countRows(clients.team, "client_contracts");
+  row("team não vê client_contracts", Boolean(error) || n === 0, error?.message || `rows=${n}`);
+
+  const { n: libN, error: libErr } = await countRows(clients.team, "library_items");
+  row("team lê library_items (staff)", !libErr, libErr?.message || `rows=${libN}`);
+}
+
+if (clients.clientA && clients.clientB) {
+  const { data: aProf } = await clients.clientA.from("profiles").select("client_id").maybeSingle();
+  const { data: bItems } = await clients.clientB
+    .from("items")
+    .select("id,client_id,requires_client_approval,client_approval_status")
+    .eq("requires_client_approval", true)
+    .limit(50);
+  const leak = (bItems || []).filter((i) => i.client_id && i.client_id !== aProf?.client_id);
+  // clientB's own items are ok; ensure clientA cannot see clientB approvals
+  const { data: aSeesB } = await clients.clientA
+    .from("items")
+    .select("id,client_id")
+    .eq("requires_client_approval", true)
+    .neq("client_id", aProf?.client_id || "00000000-0000-0000-0000-000000000000")
+    .limit(20);
+  row("cliente A não vê aprovações do cliente B", !(aSeesB?.length), `rows=${aSeesB?.length || 0}; bOwn=${leak.length}`);
+}
+
 console.log("\nResumo:", results.filter((r) => r.ok).length, "ok /", results.length, "total");
 const failed = results.filter((r) => !r.ok);
 process.exit(failed.length ? 1 : 0);
