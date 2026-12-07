@@ -10,6 +10,8 @@ import { supabase } from "../../lib/supabase.js";
 import { todayKey, daysUntilDeadline, nowSP, dateKey } from "../../lib/dates.js";
 import { updateItem, createItem } from "../../lib/api/items.js";
 import { listBoards } from "../../lib/api/boards.js";
+import { listContractRenewalsNext30Days } from "../../lib/api/clientProfile.js";
+import { listTodaySnapshots } from "../../lib/api/accountsScan.js";
 
 export default function GeneralPanelPage() {
   const { profile, isAdmin, isStaff } = useAuth();
@@ -23,6 +25,8 @@ export default function GeneralPanelPage() {
   const [loading, setLoading] = useState(true);
   const [newTaskFor, setNewTaskFor] = useState(null);
   const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [renewals, setRenewals] = useState([]);
+  const [snapshots, setSnapshots] = useState([]);
 
   useEffect(() => {
     (async () => {
@@ -36,12 +40,20 @@ export default function GeneralPanelPage() {
       setStaff(s.filter((p) => p.active !== false));
       setClients(c);
       setBoards(b);
+      if (isAdmin) {
+        const ren = await listContractRenewalsNext30Days().catch(() => []);
+        setRenewals(ren);
+      } else {
+        setRenewals([]);
+      }
       const { data } = await supabase
         .from("items")
         .select("*, clients(company), boards(name)")
         .eq("archived", false)
         .or(`due_date.eq.${day},and(due_date.lt.${day},status.neq.done)`);
       setItems(data || []);
+      const snaps = await listTodaySnapshots(day).catch(() => []);
+      setSnapshots(snaps);
       setLoading(false);
     })();
   }, [day, isAdmin]);
@@ -86,6 +98,17 @@ export default function GeneralPanelPage() {
         <Btn size="sm" variant={mode === "pessoa" ? "primary" : "outline"} onClick={() => setMode("pessoa")}>Por pessoa</Btn>
         <Btn size="sm" variant={mode === "tabela" ? "primary" : "outline"} onClick={() => setMode("tabela")}>Tabela</Btn>
       </div>
+
+      {isAdmin && renewals.length > 0 && (
+        <div style={{ ...panelStyle, marginBottom: 20, border: `1px solid ${T.goldBorder}`, background: T.goldDim }}>
+          <p style={{ ...sectionLabel, marginBottom: 8 }}>Renovações nos próximos 30 dias</p>
+          {renewals.map((r) => (
+            <p key={r.client_id} style={{ margin: "6px 0 0", fontSize: 13, color: T.text }}>
+              {r.company} — renovação em {r.renovacao_em}{r.status_contrato ? ` · ${r.status_contrato}` : ""}
+            </p>
+          ))}
+        </div>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10, marginBottom: 20 }}>
         {byPerson.map(({ profile: p, items: its }) => {
@@ -174,6 +197,23 @@ export default function GeneralPanelPage() {
         {clients.filter((c) => c.health !== "verde").map((c) => (
           <p key={c.id} style={{ margin: "8px 0 0", fontSize: 13, color: T.text }}>{c.company} — {c.health} {c.health_note ? `· ${c.health_note}` : ""}</p>
         ))}
+        {snapshots.length > 0 && (
+          <div style={{ marginTop: 16 }}>
+            <p style={{ ...sectionLabel, marginBottom: 8 }}>Sugestões do scan ({day})</p>
+            {snapshots.map((s) => {
+              const sug = s.suggested_health || "verde";
+              const icon = sug === "vermelho" ? "🔴" : sug === "amarelo" ? "🟡" : "🟢";
+              const top = (s.anomalies || [])[0];
+              return (
+                <p key={s.id} style={{ margin: "6px 0 0", fontSize: 13, color: T.text }}>
+                  {icon} {s.clients?.company} — sugestão {sug}
+                  {top ? ` · ${top.label}` : ""}
+                  {s.clients?.health !== sug ? ` (atual: ${s.clients?.health})` : ""}
+                </p>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

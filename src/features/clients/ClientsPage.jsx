@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { T, FONT } from "../../theme.js";
 import { Btn, Input, Select, Modal, panelStyle, sectionLabel } from "../../components/ui/index.jsx";
 import { listClients, createClient, updateClient, getClient, addTouchpoint, listTouchpoints } from "../../lib/api/clients.js";
+import { getClientProfile, upsertClientProfile, getClientContract, upsertClientContract } from "../../lib/api/clientProfile.js";
 import { listStaff } from "../../lib/api/profiles.js";
 import { listItemsByClient } from "../../lib/api/items.js";
 import { listReports } from "../../lib/api/reports.js";
@@ -11,6 +12,10 @@ import { createBoard, seedDefaultBoardStructure } from "../../lib/api/boards.js"
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { BoardDetailPage } from "../boards/BoardsPage.jsx";
 import { listBoards } from "../../lib/api/boards.js";
+import RaioxTab from "../raiox/RaioxTab.jsx";
+import ContentPage from "../content/ContentPage.jsx";
+import AccountSnapshotChart from "../../components/AccountSnapshotChart.jsx";
+import { listAccountSnapshots } from "../../lib/api/accountsScan.js";
 
 export function ClientsListPage() {
   const [clients, setClients] = useState([]);
@@ -127,8 +132,14 @@ export function ClientsListPage() {
 export function ClientWorkspacePage() {
   const { clientId, tab = "dados" } = useParams();
   const navigate = useNavigate();
-  const { profile } = useAuth();
+  const { profile, isAdmin } = useAuth();
   const [client, setClient] = useState(null);
+  const [clientProfile, setClientProfile] = useState(null);
+  const [clientContract, setClientContract] = useState(null);
+  const [profileForm, setProfileForm] = useState(null);
+  const [contractForm, setContractForm] = useState(null);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingContract, setSavingContract] = useState(false);
   const [staff, setStaff] = useState([]);
   const [touchpoints, setTouchpoints] = useState([]);
   const [items, setItems] = useState([]);
@@ -136,29 +147,80 @@ export function ClientWorkspacePage() {
   const [boards, setBoards] = useState([]);
   const [touchKind, setTouchKind] = useState("mensagem");
   const [touchNote, setTouchNote] = useState("");
+  const [accountSnapshots, setAccountSnapshots] = useState([]);
+
+  const profileToForm = (p) => ({
+    faixa_faturamento: p?.faixa_faturamento || "",
+    ticket_medio: p?.ticket_medio != null ? String(p.ticket_medio) : "",
+    pedido_minimo: p?.pedido_minimo != null ? String(p.pedido_minimo) : "",
+    canais: (p?.canais || []).join(", "),
+    dor_principal: p?.dor_principal || "",
+    meta_90_dias: p?.meta_90_dias || "",
+    ja_tentou: p?.ja_tentou || "",
+    usa_crm_vesto: Boolean(p?.usa_crm_vesto),
+    usa_catalogo_vesto: Boolean(p?.usa_catalogo_vesto),
+    ad_account_ids: (p?.ad_account_ids || []).join(", "),
+  });
+
+  const contractToForm = (c) => ({
+    fee_mensal: c?.fee_mensal != null ? String(c.fee_mensal) : "",
+    modelo: c?.modelo || "",
+    percentual: c?.percentual != null ? String(c.percentual) : "",
+    inicio: c?.inicio || "",
+    renovacao_em: c?.renovacao_em || "",
+    status_contrato: c?.status_contrato || "ativo",
+    notes: c?.notes || "",
+  });
+
+  const parseList = (s) => s.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 
   const load = async () => {
-    const [c, s, t, its, reps, bs] = await Promise.all([
+    const reqs = [
       getClient(clientId),
       listStaff(),
       listTouchpoints(clientId),
       listItemsByClient(clientId),
       listReports(clientId),
       listBoards(),
-    ]);
+    ];
+    if (isAdmin) {
+      reqs.push(getClientProfile(clientId).catch(() => null));
+      reqs.push(getClientContract(clientId).catch(() => null));
+    }
+
+    const res = await Promise.all(reqs);
+    const c = res[0];
+    const s = res[1];
+    const t = res[2];
+    const its = res[3];
+    const reps = res[4];
+    const bs = res[5];
+    let idx = 6;
+    if (isAdmin) {
+      const prof = res[idx++];
+      const contr = res[idx++];
+      setClientProfile(prof);
+      setProfileForm(profileToForm(prof));
+      setClientContract(contr);
+      setContractForm(contractToForm(contr));
+    }
+
     setClient(c);
     setStaff(s);
     setTouchpoints(t);
     setItems(its);
     setReports(reps);
     setBoards(bs.filter((b) => b.client_id === clientId));
+    listAccountSnapshots(clientId, 14).then(setAccountSnapshots).catch(() => setAccountSnapshots([]));
   };
-  useEffect(() => { load(); }, [clientId]);
+  useEffect(() => { load(); }, [clientId, isAdmin]);
 
   if (!client) return <div style={{ padding: 40, color: T.textMuted }}>Carregando...</div>;
 
   const tabs = [
     ["dados", "Dados"],
+    ["raiox", "Raio-X"],
+    ["conteudo", "Conteúdo"],
     ["tarefas", "Tarefas"],
     ["relatorios", "Relatórios"],
   ];
@@ -190,6 +252,115 @@ export function ClientWorkspacePage() {
               <Btn size="sm" style={{ marginTop: 8 }} onClick={() => updateClient(client.id, { health_note: client.health_note }).then(load)}>Salvar nota</Btn>
             </div>
             <div style={panelStyle}>
+              <p style={sectionLabel}>Meta Ads — últimos 14 dias</p>
+              <AccountSnapshotChart snapshots={accountSnapshots} />
+            </div>
+            {isAdmin && profileForm && (
+              <div style={panelStyle}>
+                <p style={sectionLabel}>Ficha do cliente</p>
+                <Select label="Faixa de faturamento" value={profileForm.faixa_faturamento} onChange={(v) => setProfileForm((f) => ({ ...f, faixa_faturamento: v }))} options={[
+                  { value: "", label: "—" },
+                  { value: "ate_30k", label: "Até R$ 30k/mês" },
+                  { value: "30k_100k", label: "R$ 30k – 100k" },
+                  { value: "100k_300k", label: "R$ 100k – 300k" },
+                  { value: "300k_1m", label: "R$ 300k – 1M" },
+                  { value: "acima_1m", label: "Acima de R$ 1M" },
+                ]} />
+                <div style={{ height: 10 }} />
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <Input label="Ticket médio (R$)" value={profileForm.ticket_medio} onChange={(v) => setProfileForm((f) => ({ ...f, ticket_medio: v }))} />
+                  <Input label="Pedido mínimo (R$)" value={profileForm.pedido_minimo} onChange={(v) => setProfileForm((f) => ({ ...f, pedido_minimo: v }))} />
+                </div>
+                <div style={{ height: 10 }} />
+                <Input label="Canais (vírgula)" value={profileForm.canais} onChange={(v) => setProfileForm((f) => ({ ...f, canais: v }))} placeholder="Instagram, WhatsApp, loja física" />
+                <div style={{ height: 10 }} />
+                <Input label="Dor principal" textarea value={profileForm.dor_principal} onChange={(v) => setProfileForm((f) => ({ ...f, dor_principal: v }))} />
+                <div style={{ height: 10 }} />
+                <Input label="Meta 90 dias" textarea value={profileForm.meta_90_dias} onChange={(v) => setProfileForm((f) => ({ ...f, meta_90_dias: v }))} />
+                <div style={{ height: 10 }} />
+                <Input label="O que já tentou" textarea value={profileForm.ja_tentou} onChange={(v) => setProfileForm((f) => ({ ...f, ja_tentou: v }))} />
+                <div style={{ height: 10 }} />
+                <Input label="IDs contas de anúncio (vírgula)" value={profileForm.ad_account_ids} onChange={(v) => setProfileForm((f) => ({ ...f, ad_account_ids: v }))} />
+                <div style={{ height: 10 }} />
+                <label style={{ display: "flex", gap: 8, alignItems: "center", color: T.textSec, fontSize: 13, marginBottom: 6 }}>
+                  <input type="checkbox" checked={profileForm.usa_crm_vesto} onChange={(e) => setProfileForm((f) => ({ ...f, usa_crm_vesto: e.target.checked }))} />
+                  Usa CRM Vesto
+                </label>
+                <label style={{ display: "flex", gap: 8, alignItems: "center", color: T.textSec, fontSize: 13 }}>
+                  <input type="checkbox" checked={profileForm.usa_catalogo_vesto} onChange={(e) => setProfileForm((f) => ({ ...f, usa_catalogo_vesto: e.target.checked }))} />
+                  Usa catálogo Vesto
+                </label>
+                <Btn size="sm" style={{ marginTop: 12 }} disabled={savingProfile} onClick={async () => {
+                  setSavingProfile(true);
+                  try {
+                    const saved = await upsertClientProfile(clientId, {
+                      faixa_faturamento: profileForm.faixa_faturamento || null,
+                      ticket_medio: profileForm.ticket_medio ? Number(profileForm.ticket_medio) : null,
+                      pedido_minimo: profileForm.pedido_minimo ? Number(profileForm.pedido_minimo) : null,
+                      canais: parseList(profileForm.canais),
+                      dor_principal: profileForm.dor_principal || null,
+                      meta_90_dias: profileForm.meta_90_dias || null,
+                      ja_tentou: profileForm.ja_tentou || null,
+                      usa_crm_vesto: profileForm.usa_crm_vesto,
+                      usa_catalogo_vesto: profileForm.usa_catalogo_vesto,
+                      ad_account_ids: parseList(profileForm.ad_account_ids),
+                    });
+                    setClientProfile(saved);
+                    setProfileForm(profileToForm(saved));
+                  } finally {
+                    setSavingProfile(false);
+                  }
+                }}>Salvar ficha</Btn>
+              </div>
+            )}
+
+            {isAdmin && contractForm && (
+              <div style={panelStyle}>
+                <p style={sectionLabel}>Contrato</p>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <Input label="Fee mensal (R$)" value={contractForm.fee_mensal} onChange={(v) => setContractForm((f) => ({ ...f, fee_mensal: v }))} />
+                  <Select label="Modelo" value={contractForm.modelo} onChange={(v) => setContractForm((f) => ({ ...f, modelo: v }))} options={[
+                    { value: "", label: "—" },
+                    { value: "fixo", label: "Fixo" },
+                    { value: "percentual", label: "Percentual" },
+                    { value: "hibrido", label: "Híbrido" },
+                    { value: "outro", label: "Outro" },
+                  ]} />
+                  <Input label="Percentual (%)" value={contractForm.percentual} onChange={(v) => setContractForm((f) => ({ ...f, percentual: v }))} />
+                  <Select label="Status" value={contractForm.status_contrato} onChange={(v) => setContractForm((f) => ({ ...f, status_contrato: v }))} options={[
+                    { value: "ativo", label: "Ativo" },
+                    { value: "renovacao", label: "Em renovação" },
+                    { value: "pausado", label: "Pausado" },
+                    { value: "encerrado", label: "Encerrado" },
+                    { value: "churn", label: "Churn" },
+                  ]} />
+                  <Input label="Início" type="date" value={contractForm.inicio} onChange={(v) => setContractForm((f) => ({ ...f, inicio: v }))} />
+                  <Input label="Renovação em" type="date" value={contractForm.renovacao_em} onChange={(v) => setContractForm((f) => ({ ...f, renovacao_em: v }))} />
+                </div>
+                <div style={{ height: 10 }} />
+                <Input label="Notas internas" textarea value={contractForm.notes} onChange={(v) => setContractForm((f) => ({ ...f, notes: v }))} />
+                <Btn size="sm" style={{ marginTop: 12 }} disabled={savingContract} onClick={async () => {
+                  setSavingContract(true);
+                  try {
+                    const saved = await upsertClientContract(clientId, {
+                      fee_mensal: contractForm.fee_mensal ? Number(contractForm.fee_mensal) : null,
+                      modelo: contractForm.modelo || null,
+                      percentual: contractForm.percentual ? Number(contractForm.percentual) : null,
+                      inicio: contractForm.inicio || null,
+                      renovacao_em: contractForm.renovacao_em || null,
+                      status_contrato: contractForm.status_contrato,
+                      notes: contractForm.notes || null,
+                    });
+                    setClientContract(saved);
+                    setContractForm(contractToForm(saved));
+                  } finally {
+                    setSavingContract(false);
+                  }
+                }}>Salvar contrato</Btn>
+              </div>
+            )}
+
+            <div style={panelStyle}>
               <p style={sectionLabel}>Relacionamento</p>
               <p style={{ fontSize: 12, color: T.textMuted }}>Cobranças do cliente este ciclo: {client.client_charged_count}</p>
               <Select label="Tipo" value={touchKind} onChange={setTouchKind} options={[
@@ -217,6 +388,12 @@ export function ClientWorkspacePage() {
               </div>
             </div>
           </div>
+        )}
+        {tab === "raiox" && (
+          <RaioxTab client={client} profile={profile} />
+        )}
+        {tab === "conteudo" && (
+          <ContentPage clientId={clientId} client={client} />
         )}
         {tab === "tarefas" && (
           <div>
