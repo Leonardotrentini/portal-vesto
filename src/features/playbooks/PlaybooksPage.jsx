@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { T, FONT } from "../../theme.js";
-import { Btn, Input, panelStyle, sectionLabel } from "../../components/ui/index.jsx";
+import { Btn, Input, panelStyle, sectionLabel, EmptyState } from "../../components/ui/index.jsx";
+import { BookMarked } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { listPlaybooks, getPlaybook, updatePlaybook, listPlaybookVersions } from "../../lib/api/playbooks.js";
 
@@ -69,13 +70,23 @@ export default function PlaybooksPage() {
 
   return (
     <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-      <aside style={{ width: 280, borderRight: `1px solid ${T.border}`, padding: 16, overflowY: "auto", background: T.bgCard }}>
-        <h1 style={{ margin: "0 0 12px", fontFamily: FONT.serif, fontSize: 22, color: T.text }}>Playbooks</h1>
+      <aside
+        style={{
+          width: 300,
+          borderRight: `1px solid ${T.border}`,
+          padding: 18,
+          overflowY: "auto",
+          background: "rgba(6, 26, 16, 0.45)",
+          backdropFilter: "blur(8px)",
+        }}
+      >
+        <h1 style={{ margin: "0 0 6px", fontFamily: FONT.serif, fontSize: 28, color: T.text, fontWeight: 600 }}>Playbooks</h1>
+        <p style={{ margin: "0 0 16px", fontSize: 12, color: T.textMuted, lineHeight: 1.45 }}>Central de processos da Vesto.</p>
         <Input label="" value={search} onChange={setSearch} placeholder="Buscar…" />
         {listError && <p style={{ fontSize: 12, color: T.danger, marginTop: 8 }}>{listError}</p>}
         {!listError && list.length === 0 && (
           <p style={{ fontSize: 12, color: T.warning, marginTop: 12, lineHeight: 1.45 }}>
-            Nenhum playbook no banco. Aplique <code>supabase/APPLY-V4.sql</code> no SQL Editor do Supabase (seed das 6 páginas).
+            Nenhum playbook no banco. Aplique <code>supabase/APPLY-V4.sql</code> no SQL Editor.
           </p>
         )}
         {filtered.map((p) => (
@@ -87,25 +98,33 @@ export default function PlaybooksPage() {
               display: "block",
               width: "100%",
               textAlign: "left",
-              padding: "10px 10px",
-              marginTop: 6,
-              borderRadius: 8,
+              padding: "12px 12px",
+              marginTop: 8,
+              borderRadius: 10,
               border: `1px solid ${current?.id === p.id ? T.goldBorder : T.border}`,
               background: current?.id === p.id ? T.goldDim : "transparent",
               color: T.text,
               cursor: "pointer",
               fontSize: 13,
+              transition: `border-color ${T.motion.fast}, background ${T.motion.fast}`,
+              boxShadow: current?.id === p.id ? T.shadow.inset : "none",
             }}
           >
-            <span style={{ fontSize: 10, color: T.textMuted }}>{CATEGORIES[p.category] || p.category}</span>
+            <span style={{ fontSize: 10, color: T.goldMuted, letterSpacing: ".08em", textTransform: "uppercase", fontWeight: 600 }}>
+              {CATEGORIES[p.category] || p.category}
+            </span>
             <br />
-            {p.title}
+            <span style={{ fontFamily: FONT.serif, fontSize: 15, fontWeight: 600 }}>{p.title}</span>
           </button>
         ))}
       </aside>
-      <main style={{ flex: 1, overflowY: "auto", padding: 24 }}>
+      <main style={{ flex: 1, overflowY: "auto", padding: "28px clamp(18px, 3vw, 36px)" }}>
         {!current ? (
-          <p style={{ color: T.textMuted }}>Escolha um playbook na lista.</p>
+          <EmptyState
+            icon={BookMarked}
+            title="Escolha um playbook"
+            desc="Processos da operação: funções, onboarding, Raio-X, rotina e tom de voz."
+          />
         ) : (
           <>
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>

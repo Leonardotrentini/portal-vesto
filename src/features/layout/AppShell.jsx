@@ -1,11 +1,14 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, BarChart3, ClipboardList, Users, Settings, LogOut, ChevronLeft, ChevronRight, Search, BookOpen, CalendarDays, LineChart, BookMarked } from "lucide-react";
-import { T, FONT, LOGO_URL } from "../../theme.js";
-import { Btn } from "../../components/ui/index.jsx";
+import {
+  LayoutDashboard, BarChart3, ClipboardList, Users, Settings, LogOut,
+  ChevronLeft, ChevronRight, Search, BookOpen, CalendarDays, LineChart, BookMarked,
+} from "lucide-react";
+import { T, FONT, LOGO_URL, ambientBg } from "../../theme.js";
+import { Btn, Avatar } from "../../components/ui/index.jsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { listClients } from "../../lib/api/clients.js";
-import { listMyNotifications, markRead, markAllRead } from "../../lib/api/notifications.js";
+import { listMyNotifications, markAllRead } from "../../lib/api/notifications.js";
 import GlobalSearch from "./GlobalSearch.jsx";
 
 const SIDEBAR_KEY = "vesto:sidebar-collapsed";
@@ -31,91 +34,206 @@ export default function AppShell() {
   });
 
   const filtered = searchQ
-    ? clients.filter((c) => c.company.toLowerCase().includes(searchQ.toLowerCase()) || c.name.toLowerCase().includes(searchQ.toLowerCase()))
+    ? clients.filter((c) => (c.company || "").toLowerCase().includes(searchQ.toLowerCase()) || (c.name || "").toLowerCase().includes(searchQ.toLowerCase()))
     : clients;
 
   const linkStyle = ({ isActive }) => ({
     width: "100%",
     textAlign: "left",
-    padding: collapsed ? "10px 0" : "10px 12px",
+    padding: collapsed ? "10px 0" : "9px 12px",
     borderRadius: 8,
     marginBottom: 2,
     background: isActive ? T.goldDim : "transparent",
     border: "none",
     cursor: "pointer",
-    borderLeft: collapsed ? "none" : (isActive ? `3px solid ${T.gold}` : "3px solid transparent"),
+    borderLeft: collapsed ? "none" : (isActive ? `2px solid ${T.gold}` : "2px solid transparent"),
     display: "flex",
     alignItems: "center",
     justifyContent: collapsed ? "center" : "flex-start",
     gap: 10,
-    color: isActive ? T.gold : T.text,
+    color: isActive ? T.goldLight : T.textSec,
     textDecoration: "none",
     fontSize: 13,
-    fontWeight: 500,
+    fontWeight: isActive ? 600 : 500,
     fontFamily: FONT.sans,
+    transition: `background ${T.motion.fast}, color ${T.motion.fast}, border-color ${T.motion.fast}`,
   });
 
   if (isClient) {
     return (
-      <div style={{ minHeight: "100vh", background: T.bg, display: "flex", flexDirection: "column" }}>
-        <header style={{ borderBottom: `1px solid ${T.border}`, padding: "0 20px", height: 56, display: "flex", alignItems: "center", justifyContent: "space-between", background: T.bgCard }}>
-          <img src={LOGO_URL} alt="Vesto" style={{ height: 40, objectFit: "contain" }} />
-          <Btn variant="ghost" size="sm" onClick={async () => { await signOut(); navigate("/login"); }}><LogOut size={13} /> Sair</Btn>
+      <div style={{ minHeight: "100vh", ...ambientBg, display: "flex", flexDirection: "column", position: "relative" }}>
+        <div className="vesto-noise" />
+        <header
+          style={{
+            borderBottom: `1px solid ${T.border}`,
+            padding: "0 22px",
+            height: 58,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            background: T.bgGlass,
+            backdropFilter: "blur(14px)",
+            position: "relative",
+            zIndex: 2,
+          }}
+        >
+          <img src={LOGO_URL} alt="Vesto" style={{ height: 42, objectFit: "contain" }} />
+          <Btn variant="ghost" size="sm" onClick={async () => { await signOut(); navigate("/login"); }}>
+            <LogOut size={13} /> Sair
+          </Btn>
         </header>
-        <Outlet />
+        <div style={{ position: "relative", zIndex: 1, flex: 1, display: "flex", flexDirection: "column" }}>
+          <Outlet />
+        </div>
       </div>
     );
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: T.bg, display: "flex", flexDirection: "column" }}>
-      <header style={{ borderBottom: `1px solid ${T.border}`, padding: "0 20px", height: 56, display: "flex", alignItems: "center", justifyContent: "space-between", background: T.bgCard }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <button type="button" onClick={toggle} style={{ background: "transparent", border: `1px solid ${T.border}`, borderRadius: 7, padding: "5px 7px", cursor: "pointer", color: T.textMuted, display: "flex" }}>
+    <div style={{ minHeight: "100vh", ...ambientBg, display: "flex", flexDirection: "column", position: "relative" }}>
+      <div className="vesto-noise" />
+      <header
+        style={{
+          borderBottom: `1px solid ${T.border}`,
+          padding: "0 18px",
+          height: 58,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          background: T.bgGlass,
+          backdropFilter: "blur(16px)",
+          WebkitBackdropFilter: "blur(16px)",
+          position: "relative",
+          zIndex: 5,
+          boxShadow: "0 1px 0 rgba(196,169,98,0.06)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <button
+            type="button"
+            onClick={toggle}
+            style={{
+              background: T.bgInput,
+              border: `1px solid ${T.border}`,
+              borderRadius: 8,
+              padding: "6px 8px",
+              cursor: "pointer",
+              color: T.textMuted,
+              display: "flex",
+              transition: `border-color ${T.motion.fast}, color ${T.motion.fast}`,
+            }}
+          >
             {collapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
           </button>
-          <img src={LOGO_URL} alt="Vesto" style={{ height: 40, objectFit: "contain" }} />
+          <img src={LOGO_URL} alt="Vesto" style={{ height: 40, objectFit: "contain", filter: "drop-shadow(0 2px 10px rgba(196,169,98,.12))" }} />
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <button type="button" title="Busca (Ctrl+K)" onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: T.textMuted, background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 10px", cursor: "pointer" }}>
-            <Search size={13} /> Buscar
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <button
+            type="button"
+            title="Busca (Ctrl+K)"
+            onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }))}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontSize: 12,
+              color: T.textMuted,
+              background: T.bgInput,
+              border: `1px solid ${T.border}`,
+              borderRadius: 8,
+              padding: "7px 12px",
+              cursor: "pointer",
+              boxShadow: T.shadow.inset,
+            }}
+          >
+            <Search size={13} />
+            Buscar
+            <span style={{ fontSize: 10, opacity: 0.55, border: `1px solid ${T.border}`, borderRadius: 4, padding: "1px 5px" }}>⌘K</span>
           </button>
-          <span style={{ fontSize: 12, color: T.textSec }}>{profile?.name}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Avatar name={profile?.name} size={28} />
+            <span style={{ fontSize: 13, color: T.textSec, fontWeight: 500 }}>{profile?.name}</span>
+          </div>
           {notifs.length > 0 && (
             <button
               type="button"
               onClick={() => { markAllRead(notifs.map((n) => n.id)); setNotifs([]); }}
-              style={{ fontSize: 11, background: T.goldDim, color: T.gold, border: `1px solid ${T.goldBorder}`, borderRadius: 99, padding: "4px 10px", cursor: "pointer" }}
+              style={{
+                fontSize: 11,
+                background: T.goldDim,
+                color: T.goldLight,
+                border: `1px solid ${T.goldBorder}`,
+                borderRadius: 8,
+                padding: "5px 10px",
+                cursor: "pointer",
+                fontWeight: 600,
+              }}
             >
               {notifs.length} avisos
             </button>
           )}
-          <Btn variant="ghost" size="sm" onClick={async () => { await signOut(); navigate("/login"); }}><LogOut size={13} /> Sair</Btn>
+          <Btn variant="ghost" size="sm" onClick={async () => { await signOut(); navigate("/login"); }}>
+            <LogOut size={13} /> Sair
+          </Btn>
         </div>
       </header>
-      <div style={{ display: "flex", flex: 1, overflow: "hidden" }}>
-        <aside style={{ width: collapsed ? 56 : 260, borderRight: `1px solid ${T.border}`, display: "flex", flexDirection: "column", flexShrink: 0, background: T.bgCard, transition: "width .25s ease", overflow: "hidden" }}>
-          <nav style={{ padding: collapsed ? 8 : "12px 8px", display: "flex", flexDirection: "column", gap: 2 }}>
-            <NavLink to="/meu-dia" style={linkStyle}><LayoutDashboard size={15} />{!collapsed && "Meu dia"}</NavLink>
-            <NavLink to="/painel-geral" style={linkStyle}><BarChart3 size={15} />{!collapsed && "Painel geral"}</NavLink>
-            <NavLink to="/quadros" style={linkStyle}><ClipboardList size={15} />{!collapsed && "Quadros"}</NavLink>
-            <NavLink to="/clientes" style={linkStyle}><Users size={15} />{!collapsed && "Clientes"}</NavLink>
-            <NavLink to="/biblioteca" style={linkStyle}><BookOpen size={15} />{!collapsed && "Biblioteca"}</NavLink>
-            <NavLink to="/conteudo-vesto" style={linkStyle}><CalendarDays size={15} />{!collapsed && "Conteúdo Vesto"}</NavLink>
-            <NavLink to="/indicadores" style={linkStyle}><LineChart size={15} />{!collapsed && "Indicadores"}</NavLink>
-            <NavLink to="/playbooks" style={linkStyle}><BookMarked size={15} />{!collapsed && "Playbooks"}</NavLink>
-            {isAdmin && <NavLink to="/admin" style={linkStyle}><Settings size={15} />{!collapsed && "Administração"}</NavLink>}
+
+      <div style={{ display: "flex", flex: 1, overflow: "hidden", position: "relative", zIndex: 1 }}>
+        <aside
+          style={{
+            width: collapsed ? 60 : 268,
+            borderRight: `1px solid ${T.border}`,
+            display: "flex",
+            flexDirection: "column",
+            flexShrink: 0,
+            background: "rgba(6, 26, 16, 0.55)",
+            backdropFilter: "blur(8px)",
+            transition: `width ${T.motion.slow}`,
+            overflow: "hidden",
+          }}
+        >
+          <nav style={{ padding: collapsed ? 8 : "14px 10px 8px", display: "flex", flexDirection: "column", gap: 1 }}>
+            <NavLink to="/meu-dia" style={linkStyle}><LayoutDashboard size={15} strokeWidth={1.75} />{!collapsed && "Meu dia"}</NavLink>
+            <NavLink to="/painel-geral" style={linkStyle}><BarChart3 size={15} strokeWidth={1.75} />{!collapsed && "Painel geral"}</NavLink>
+            <NavLink to="/quadros" style={linkStyle}><ClipboardList size={15} strokeWidth={1.75} />{!collapsed && "Quadros"}</NavLink>
+            <NavLink to="/clientes" style={linkStyle}><Users size={15} strokeWidth={1.75} />{!collapsed && "Clientes"}</NavLink>
+            <NavLink to="/biblioteca" style={linkStyle}><BookOpen size={15} strokeWidth={1.75} />{!collapsed && "Biblioteca"}</NavLink>
+            <NavLink to="/conteudo-vesto" style={linkStyle}><CalendarDays size={15} strokeWidth={1.75} />{!collapsed && "Conteúdo Vesto"}</NavLink>
+            <NavLink to="/indicadores" style={linkStyle}><LineChart size={15} strokeWidth={1.75} />{!collapsed && "Indicadores"}</NavLink>
+            <NavLink to="/playbooks" style={linkStyle}><BookMarked size={15} strokeWidth={1.75} />{!collapsed && "Playbooks"}</NavLink>
+            {isAdmin && <NavLink to="/admin" style={linkStyle}><Settings size={15} strokeWidth={1.75} />{!collapsed && "Administração"}</NavLink>}
           </nav>
+
           {!collapsed && (
-            <div style={{ padding: "8px 8px 0" }}>
-              <p style={{ fontSize: 10, fontWeight: 600, color: T.goldMuted, textTransform: "uppercase", letterSpacing: ".08em", padding: "0 12px", margin: "8px 0" }}>Clientes</p>
-              <div style={{ position: "relative", marginBottom: 8 }}>
-                <Search size={13} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: T.textMuted }} />
-                <input value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Buscar..." style={{ width: "100%", background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 8, padding: "8px 10px 8px 32px", fontSize: 12, color: T.text, outline: "none", fontFamily: FONT.sans }} />
+            <div style={{ padding: "10px 10px 0" }}>
+              <div className="vesto-hairline" style={{ margin: "4px 8px 14px" }} />
+              <p style={{ fontSize: 10, fontWeight: 600, color: T.goldMuted, textTransform: "uppercase", letterSpacing: ".14em", padding: "0 10px", margin: "0 0 10px" }}>
+                Clientes
+              </p>
+              <div style={{ position: "relative", marginBottom: 8, padding: "0 2px" }}>
+                <Search size={13} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: T.textMuted }} />
+                <input
+                  value={searchQ}
+                  onChange={(e) => setSearchQ(e.target.value)}
+                  placeholder="Buscar…"
+                  style={{
+                    width: "100%",
+                    background: T.bgInput,
+                    border: `1px solid ${T.border}`,
+                    borderRadius: 8,
+                    padding: "8px 10px 8px 32px",
+                    fontSize: 12,
+                    color: T.text,
+                    outline: "none",
+                    fontFamily: FONT.sans,
+                    boxShadow: T.shadow.inset,
+                  }}
+                />
               </div>
             </div>
           )}
-          <div style={{ flex: 1, overflowY: "auto", padding: "0 8px 14px" }}>
+
+          <div style={{ flex: 1, overflowY: "auto", padding: "0 8px 16px" }}>
             {filtered.map((c) => (
               <NavLink key={c.id} to={`/clientes/${c.id}`} style={linkStyle}>
                 {!collapsed && (
@@ -126,6 +244,7 @@ export default function AppShell() {
             ))}
           </div>
         </aside>
+
         <main style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
           <Outlet />
         </main>

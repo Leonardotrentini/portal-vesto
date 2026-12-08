@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Plus, Check } from "lucide-react";
 import { T, FONT } from "../../theme.js";
-import { Btn, panelStyle, sectionLabel, EmptyState } from "../../components/ui/index.jsx";
+import { Btn, panelStyle, sectionLabel, EmptyState, PageHeader } from "../../components/ui/index.jsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { getGreeting, todayKey, daysUntilDeadline, formatDayLabel, nowSP, dateKey } from "../../lib/dates.js";
 import { listMyDayItems, createItem, completeItem, getItem } from "../../lib/api/items.js";
@@ -140,22 +140,23 @@ export default function MyDayPage() {
   }
 
   return (
-    <div style={{ flex: 1, overflowY: "auto", padding: "28px 32px 40px", maxWidth: 1200, margin: "0 auto", width: "100%" }}>
-      <p style={{ fontSize: 22, fontWeight: 600, color: T.text, margin: "0 0 6px", fontFamily: FONT.serif }}>
-        {getGreeting()}, {profile?.name?.split(" ")[0] || ""}.
-      </p>
-      <p style={{ fontSize: 13, color: T.textMuted, margin: "0 0 20px" }}>{formatDayLabel(nowSP())}</p>
+    <div style={{ flex: 1, overflowY: "auto", padding: "28px clamp(18px, 3vw, 36px) 48px", maxWidth: 1200, margin: "0 auto", width: "100%" }}>
+      <PageHeader
+        eyebrow={formatDayLabel(nowSP())}
+        title={`${getGreeting()}, ${profile?.name?.split(" ")[0] || ""}.`}
+        subtitle="Foque no que move a operação hoje — check-in, tarefas e notas."
+      />
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, marginBottom: 24 }}>
+      <div className="vesto-enter vesto-enter-delay-1" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 12, marginBottom: 28 }}>
         {[
           ["Atrasadas", counters.atrasadas, T.danger],
           ["Hoje", counters.hoje, T.warning],
           ["Amanhã", counters.amanha, T.gold],
           ["Esta semana", counters.semana, T.textSec],
         ].map(([label, value, color]) => (
-          <div key={label} style={{ ...panelStyle, padding: "14px 16px", textAlign: "center" }}>
-            <p style={{ margin: 0, fontSize: 26, fontFamily: FONT.serif, color, fontWeight: 700 }}>{value}</p>
-            <p style={{ margin: "4px 0 0", fontSize: 10, color: T.textMuted, textTransform: "uppercase", letterSpacing: ".06em" }}>{label}</p>
+          <div key={label} style={{ ...panelStyle, padding: "16px 16px", textAlign: "center" }}>
+            <p style={{ margin: 0, fontSize: 30, fontFamily: FONT.serif, color, fontWeight: 600, letterSpacing: "-0.02em" }}>{value}</p>
+            <p style={{ margin: "6px 0 0", fontSize: 10, color: T.textMuted, textTransform: "uppercase", letterSpacing: ".1em", fontWeight: 600 }}>{label}</p>
           </div>
         ))}
       </div>

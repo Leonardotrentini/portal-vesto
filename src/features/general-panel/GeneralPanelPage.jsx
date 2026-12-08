@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { T, FONT } from "../../theme.js";
-import { panelStyle, sectionLabel, Btn, EmptyState, Modal, Input } from "../../components/ui/index.jsx";
+import { panelStyle, sectionLabel, Btn, EmptyState, Modal, Input, PageHeader, Page } from "../../components/ui/index.jsx";
 import { LayoutDashboard } from "lucide-react";
 import { listStaff } from "../../lib/api/profiles.js";
 import { listClients } from "../../lib/api/clients.js";
@@ -89,15 +89,21 @@ export default function GeneralPanelPage() {
   };
 
   return (
-    <div style={{ flex: 1, overflowY: "auto", padding: 28 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
-        <h1 style={{ margin: 0, fontFamily: FONT.serif, fontSize: 28, color: T.text, flex: 1 }}>Painel geral</h1>
-        <Btn variant="secondary" size="sm" onClick={() => shiftDay(-1)}>←</Btn>
-        <span style={{ color: T.textSec, fontSize: 13 }}>{day}</span>
-        <Btn variant="secondary" size="sm" onClick={() => shiftDay(1)}>→</Btn>
-        <Btn size="sm" variant={mode === "pessoa" ? "primary" : "outline"} onClick={() => setMode("pessoa")}>Por pessoa</Btn>
-        <Btn size="sm" variant={mode === "tabela" ? "primary" : "outline"} onClick={() => setMode("tabela")}>Tabela</Btn>
-      </div>
+    <Page>
+      <PageHeader
+        eyebrow="Equipe"
+        title="Painel geral"
+        subtitle="Ritmo do dia por pessoa, saúde das contas e renovações."
+        actions={
+          <>
+            <Btn variant="secondary" size="sm" onClick={() => shiftDay(-1)}>←</Btn>
+            <span style={{ color: T.textSec, fontSize: 13, minWidth: 88, textAlign: "center" }}>{day}</span>
+            <Btn variant="secondary" size="sm" onClick={() => shiftDay(1)}>→</Btn>
+            <Btn size="sm" variant={mode === "pessoa" ? "primary" : "outline"} onClick={() => setMode("pessoa")}>Por pessoa</Btn>
+            <Btn size="sm" variant={mode === "tabela" ? "primary" : "outline"} onClick={() => setMode("tabela")}>Tabela</Btn>
+          </>
+        }
+      />
 
       {isAdmin && renewals.length > 0 && (
         <div style={{ ...panelStyle, marginBottom: 20, border: `1px solid ${T.goldBorder}`, background: T.goldDim }}>
@@ -215,6 +221,6 @@ export default function GeneralPanelPage() {
           </div>
         )}
       </div>
-    </div>
+    </Page>
   );
 }

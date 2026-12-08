@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { T, FONT } from "../../theme.js";
-import { Btn, Input, Select, Modal, panelStyle, sectionLabel } from "../../components/ui/index.jsx";
+import { Btn, Input, Select, Modal, panelStyle, sectionLabel, PageHeader, Page } from "../../components/ui/index.jsx";
 import { listClients, createClient, updateClient, getClient, addTouchpoint, listTouchpoints } from "../../lib/api/clients.js";
 import { getClientProfile, upsertClientProfile, getClientContract, upsertClientContract } from "../../lib/api/clientProfile.js";
 import { listStaff } from "../../lib/api/profiles.js";
@@ -78,11 +78,13 @@ export function ClientsListPage() {
   };
 
   return (
-    <div style={{ flex: 1, overflow: "auto", padding: 28 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
-        <h1 style={{ margin: 0, fontFamily: FONT.serif, fontSize: 28, color: T.text }}>Clientes</h1>
-        <Btn onClick={() => setOpen(true)}>Novo cliente</Btn>
-      </div>
+    <Page>
+      <PageHeader
+        eyebrow="Carteira"
+        title="Clientes"
+        subtitle="Saúde, fase e dono — a cara da conta para o cliente."
+        actions={<Btn onClick={() => setOpen(true)}>Novo cliente</Btn>}
+      />
       <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
         <Select label="" value={filters.health} onChange={(v) => setFilters((f) => ({ ...f, health: v }))} options={[{ value: "", label: "Semáforo" }, { value: "verde", label: "Verde" }, { value: "amarelo", label: "Amarelo" }, { value: "vermelho", label: "Vermelho" }]} />
         <Select label="" value={filters.phase} onChange={(v) => setFilters((f) => ({ ...f, phase: v }))} options={[{ value: "", label: "Fase" }, ...["onboarding", "raio_x", "implementacao", "rotina", "pausado", "encerrado"].map((x) => ({ value: x, label: x }))]} />
@@ -125,7 +127,7 @@ export function ClientsListPage() {
           </div>
         )}
       </Modal>
-    </div>
+    </Page>
   );
 }
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Mail, Lock, Eye, EyeOff } from "lucide-react";
-import { T, FONT, LOGO_URL } from "../../theme.js";
+import { T, FONT, LOGO_URL, ambientBg } from "../../theme.js";
 import { Btn, GoldLine, Input } from "../../components/ui/index.jsx";
 import { useAuth } from "./AuthProvider.jsx";
 
@@ -53,40 +53,172 @@ export default function LoginScreen() {
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: `radial-gradient(ellipse at 50% 30%, #143d2a 0%, ${T.bg} 60%, #061a10 100%)`, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, position: "relative", overflow: "hidden" }}>
-      <div style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)", width: 1, height: "25vh", background: `linear-gradient(to bottom, transparent, ${T.gold}22, transparent)` }} />
-      <div style={{ width: "100%", maxWidth: 380, position: "relative" }}>
-        <div style={{ textAlign: "center", marginBottom: 40 }}>
-          <img src={LOGO_URL} alt="Vesto Co." style={{ width: 220, height: "auto", margin: "0 auto 24px", display: "block", filter: "drop-shadow(0 4px 16px rgba(196,169,98,.12))" }} />
-          <GoldLine w={80} />
-          <p style={{ color: T.goldMuted, fontSize: 10, letterSpacing: ".18em", fontWeight: 500, margin: "14px 0 0" }}>PORTAL DE ACOMPANHAMENTO</p>
+    <div
+      style={{
+        minHeight: "100vh",
+        ...ambientBg,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 20,
+        position: "relative",
+        overflow: "hidden",
+      }}
+    >
+      <div className="vesto-noise" />
+      <div
+        style={{
+          position: "absolute",
+          top: 0,
+          left: "50%",
+          transform: "translateX(-50%)",
+          width: 1,
+          height: "28vh",
+          background: `linear-gradient(to bottom, transparent, ${T.gold}28, transparent)`,
+        }}
+      />
+
+      <div className="vesto-enter" style={{ width: "100%", maxWidth: 400, position: "relative", zIndex: 1 }}>
+        <div style={{ textAlign: "center", marginBottom: 36 }}>
+          <img
+            src={LOGO_URL}
+            alt="Vesto Co."
+            style={{
+              width: "min(240px, 70vw)",
+              height: "auto",
+              margin: "0 auto 22px",
+              display: "block",
+              filter: "drop-shadow(0 8px 28px rgba(196,169,98,.16))",
+            }}
+          />
+          <GoldLine w={88} />
+          <p
+            style={{
+              color: T.goldMuted,
+              fontSize: 10,
+              letterSpacing: ".22em",
+              fontWeight: 600,
+              margin: "16px 0 0",
+              fontFamily: FONT.sans,
+            }}
+          >
+            PORTAL DE ACOMPANHAMENTO
+          </p>
         </div>
-        <div style={{ background: `${T.bgElevated}cc`, backdropFilter: "blur(16px)", border: `1px solid ${T.goldBorder}`, borderRadius: 14, padding: "32px 28px", boxShadow: "0 16px 48px rgba(0,0,0,.35)" }}>
+
+        <div
+          style={{
+            background: `linear-gradient(165deg, rgba(18,46,32,0.88) 0%, rgba(12,36,24,0.92) 100%)`,
+            backdropFilter: "blur(20px)",
+            WebkitBackdropFilter: "blur(20px)",
+            border: `1px solid ${T.goldBorder}`,
+            borderRadius: T.radius.lg,
+            padding: "30px 26px",
+            boxShadow: `${T.shadow.lift}, ${T.shadow.gold}`,
+          }}
+        >
           <div
             style={{ display: "flex", flexDirection: "column", gap: 16 }}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onSubmit(); } }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                onSubmit();
+              }
+            }}
           >
-            <Input label="E-mail" value={email} onChange={(v) => { setEmail(v); setError(""); }} placeholder="seu@email.com" type="email" icon={Mail} />
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <label style={{ fontSize: 11, color: T.textMuted, fontWeight: 500, textTransform: "uppercase", letterSpacing: ".06em" }}>Senha</label>
+            <Input
+              label="E-mail"
+              value={email}
+              onChange={(v) => {
+                setEmail(v);
+                setError("");
+              }}
+              placeholder="seu@email.com"
+              type="email"
+              icon={Mail}
+            />
+            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+              <label
+                style={{
+                  fontSize: 10,
+                  color: T.goldMuted,
+                  fontWeight: 600,
+                  textTransform: "uppercase",
+                  letterSpacing: ".12em",
+                }}
+              >
+                Senha
+              </label>
               <div style={{ position: "relative" }}>
-                <Lock size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: T.textMuted }} />
+                <Lock
+                  size={14}
+                  style={{
+                    position: "absolute",
+                    left: 12,
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    color: T.textMuted,
+                  }}
+                />
                 <input
                   type={showPass ? "text" : "password"}
                   value={password}
-                  onChange={(e) => { setPassword(e.target.value); setError(""); }}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setError("");
+                  }}
                   placeholder="Sua senha"
-                  style={{ width: "100%", background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 8, padding: "8px 12px", paddingLeft: 34, paddingRight: 36, fontSize: 13, color: T.text, outline: "none", fontFamily: FONT.sans }}
+                  style={{
+                    width: "100%",
+                    background: T.bgInput,
+                    border: `1px solid ${T.border}`,
+                    borderRadius: T.radius.sm,
+                    padding: "10px 40px 10px 38px",
+                    fontSize: 13,
+                    color: T.text,
+                    outline: "none",
+                    fontFamily: FONT.sans,
+                    boxShadow: T.shadow.inset,
+                  }}
                 />
-                <button type="button" onClick={() => setShowPass(!showPass)} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: T.textMuted, cursor: "pointer" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowPass(!showPass)}
+                  style={{
+                    position: "absolute",
+                    right: 10,
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    background: "none",
+                    border: "none",
+                    color: T.textMuted,
+                    cursor: "pointer",
+                    display: "flex",
+                  }}
+                >
                   {showPass ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
               </div>
             </div>
             {error && <p style={{ margin: 0, fontSize: 12, color: T.danger }}>{error}</p>}
             {info && <p style={{ margin: 0, fontSize: 12, color: T.success }}>{info}</p>}
-            <Btn onClick={onSubmit} disabled={busy} style={{ width: "100%" }}>{busy ? "Entrando..." : "Entrar"}</Btn>
-            <button type="button" onClick={onForgot} disabled={busy} style={{ background: "none", border: "none", color: T.goldMuted, fontSize: 12, cursor: "pointer", textAlign: "center" }}>
+            <Btn onClick={onSubmit} disabled={busy} style={{ width: "100%", marginTop: 4 }}>
+              {busy ? "Entrando…" : "Entrar"}
+            </Btn>
+            <button
+              type="button"
+              onClick={onForgot}
+              disabled={busy}
+              style={{
+                background: "none",
+                border: "none",
+                color: T.goldMuted,
+                fontSize: 12,
+                cursor: "pointer",
+                textAlign: "center",
+                padding: 4,
+              }}
+            >
               Esqueci minha senha
             </button>
           </div>

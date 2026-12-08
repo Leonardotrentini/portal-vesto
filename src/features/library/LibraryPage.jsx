@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { T, FONT } from "../../theme.js";
-import { Btn, Input, Select, Modal, panelStyle, sectionLabel } from "../../components/ui/index.jsx";
+import { Btn, Input, Select, Modal, panelStyle, sectionLabel, PageHeader, Page } from "../../components/ui/index.jsx";
 import { NICHOS } from "../../constants/nichos.js";
 import { listClients } from "../../lib/api/clients.js";
 import {
@@ -107,11 +107,13 @@ export default function LibraryPage() {
   };
 
   return (
-    <div style={{ flex: 1, overflow: "auto", padding: 28 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <h1 style={{ margin: 0, fontFamily: FONT.serif, fontSize: 28, color: T.text }}>Biblioteca de campeões</h1>
-        <Btn onClick={() => setAddOpen(true)}>Adicionar</Btn>
-      </div>
+    <Page>
+      <PageHeader
+        eyebrow="Criativos"
+        title="Biblioteca de campeões"
+        subtitle="Referências validadas — link, upload e mineração assistida."
+        actions={<Btn onClick={() => setAddOpen(true)}>Adicionar</Btn>}
+      />
 
       {msg && <p style={{ color: T.gold, fontSize: 13, marginBottom: 12 }}>{msg}</p>}
 
@@ -200,6 +202,6 @@ export default function LibraryPage() {
           </div>
         )}
       </Modal>
-    </div>
+    </Page>
   );
 }

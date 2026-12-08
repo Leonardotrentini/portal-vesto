@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Plus, LayoutDashboard, Zap } from "lucide-react";
 import { T, FONT } from "../../theme.js";
-import { Btn, Modal, Input, Select, EmptyState, panelStyle, sectionLabel } from "../../components/ui/index.jsx";
+import { Btn, Modal, Input, Select, EmptyState, panelStyle, panelInteractive, sectionLabel, PageHeader, Page } from "../../components/ui/index.jsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { listBoards, createBoard, seedDefaultBoardStructure, getBoardBundle, updateBoard } from "../../lib/api/boards.js";
 import { createItem, updateItem, subscribeItems } from "../../lib/api/items.js";
@@ -45,16 +45,36 @@ export function BoardsListPage() {
   };
 
   const CardGrid = ({ title, list }) => (
-    <div style={{ marginBottom: 28 }}>
+    <div className="vesto-enter" style={{ marginBottom: 32 }}>
       <p style={sectionLabel}>{title}</p>
       {list.length === 0 ? (
         <p style={{ fontSize: 12, color: T.textMuted, margin: 0 }}>Nenhum quadro</p>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
           {list.map((b) => (
-            <Link key={b.id} to={`/quadros/${b.id}`} style={{ ...panelStyle, textDecoration: "none", display: "block", borderTop: `3px solid ${b.color || T.gold}` }}>
-              <p style={{ margin: 0, fontSize: 16, fontFamily: FONT.serif, color: T.text, fontWeight: 600 }}>{b.name}</p>
-              <p style={{ margin: "6px 0 0", fontSize: 12, color: T.textMuted }}>{b.kind} · {b.visibility}</p>
+            <Link
+              key={b.id}
+              to={`/quadros/${b.id}`}
+              style={{
+                ...panelInteractive,
+                textDecoration: "none",
+                display: "block",
+                borderTop: `2px solid ${b.color || T.gold}`,
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.borderColor = T.goldBorder;
+                e.currentTarget.style.transform = "translateY(-2px)";
+                e.currentTarget.style.boxShadow = T.shadow.gold;
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.borderColor = T.border;
+                e.currentTarget.style.borderTopColor = b.color || T.gold;
+                e.currentTarget.style.transform = "none";
+                e.currentTarget.style.boxShadow = panelInteractive.boxShadow;
+              }}
+            >
+              <p style={{ margin: 0, fontSize: 17, fontFamily: FONT.serif, color: T.text, fontWeight: 600 }}>{b.name}</p>
+              <p style={{ margin: "8px 0 0", fontSize: 12, color: T.textMuted }}>{b.kind} · {b.visibility}</p>
             </Link>
           ))}
         </div>
@@ -63,11 +83,13 @@ export function BoardsListPage() {
   );
 
   return (
-    <div style={{ flex: 1, overflowY: "auto", padding: 28 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-        <h1 style={{ margin: 0, fontFamily: FONT.serif, fontSize: 28, color: T.text }}>Quadros</h1>
-        <Btn onClick={() => setOpen(true)}><Plus size={14} /> Novo quadro</Btn>
-      </div>
+    <Page>
+      <PageHeader
+        eyebrow="Operação"
+        title="Quadros"
+        subtitle="Visão Monday da equipe — clientes, rotina e produção."
+        actions={<Btn onClick={() => setOpen(true)}><Plus size={14} /> Novo quadro</Btn>}
+      />
       <CardGrid title="Meus quadros" list={sections.meus} />
       <CardGrid title="Equipe" list={sections.equipe} />
       <CardGrid title="Clientes" list={sections.clientes} />
@@ -85,7 +107,7 @@ export function BoardsListPage() {
           ]} />
         </div>
       </Modal>
-    </div>
+    </Page>
   );
 }
 

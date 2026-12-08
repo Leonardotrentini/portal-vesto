@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { T, FONT } from "../../theme.js";
-import { Btn, Input, panelStyle, sectionLabel } from "../../components/ui/index.jsx";
+import { Btn, Input, panelStyle, sectionLabel, PageHeader, Page } from "../../components/ui/index.jsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { computeIndicators, listIndicatorGoals, upsertIndicatorGoal, upsertSalesWeekly } from "../../lib/api/indicators.js";
 import { todayKey } from "../../lib/dates.js";
@@ -98,14 +98,20 @@ export default function IndicadoresPage() {
   const g = (key) => metrics?.goals?.[key]?.target;
 
   return (
-    <div style={{ flex: 1, overflowY: "auto", padding: 28 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
-        <h1 style={{ margin: 0, fontFamily: FONT.serif, fontSize: 28, color: T.text, flex: 1 }}>Indicadores</h1>
-        <Btn size="sm" variant={mode === "week" ? "primary" : "outline"} onClick={() => setMode("week")}>Semana</Btn>
-        <Btn size="sm" variant={mode === "month" ? "primary" : "outline"} onClick={() => setMode("month")}>Mês</Btn>
-        <Btn size="sm" variant={mode === "custom" ? "primary" : "outline"} onClick={() => setMode("custom")}>Personalizado</Btn>
-        {isAdmin && <Btn size="sm" variant="outline" onClick={() => setAdminGoals((v) => !v)}>Metas</Btn>}
-      </div>
+    <Page>
+      <PageHeader
+        eyebrow="Performance"
+        title="Indicadores"
+        subtitle="Metas, ritmo e saúde das contas — com comparação ao período."
+        actions={
+          <>
+            <Btn size="sm" variant={mode === "week" ? "primary" : "outline"} onClick={() => setMode("week")}>Semana</Btn>
+            <Btn size="sm" variant={mode === "month" ? "primary" : "outline"} onClick={() => setMode("month")}>Mês</Btn>
+            <Btn size="sm" variant={mode === "custom" ? "primary" : "outline"} onClick={() => setMode("custom")}>Personalizado</Btn>
+            {isAdmin && <Btn size="sm" variant="outline" onClick={() => setAdminGoals((v) => !v)}>Metas</Btn>}
+          </>
+        }
+      />
 
       {mode === "custom" && (
         <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
@@ -209,7 +215,7 @@ export default function IndicadoresPage() {
           load();
         }} />
       )}
-    </div>
+    </Page>
   );
 }
 
