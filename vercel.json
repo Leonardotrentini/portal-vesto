@@ -4,8 +4,26 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/((?!assets/|logo-vesto\\.png).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|logo-vesto\\.png).*)", "destination": "/index.html" }
   ],
+  "functions": {
+    "api/notify-assignees.js": {
+      "memory": 256,
+      "maxDuration": 15
+    },
+    "api/whatsapp-dispatch.js": {
+      "memory": 256,
+      "maxDuration": 60
+    },
+    "api/apply-task-notify.js": {
+      "memory": 256,
+      "maxDuration": 60
+    },
+    "api/ai.js": {
+      "memory": 512,
+      "maxDuration": 60
+    }
+  },
   "headers": [
     {
       "source": "/assets/(.*)",

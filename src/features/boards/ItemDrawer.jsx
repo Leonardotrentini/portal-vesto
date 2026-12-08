@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { T, FONT } from "../../theme.js";
 import { Drawer, Btn, Input, Select, Modal } from "../../components/ui/index.jsx";
 import { updateItem, listItemUpdates, addComment, completeItem } from "../../lib/api/items.js";
-import { submitItemForClientApproval } from "../../lib/api/approvals.js";
 import { createRecurrenceFromItem, getRecurrence, updateRecurrence, deactivateRecurrence } from "../../lib/api/recurrences.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { supabase } from "../../lib/supabase.js";
 import { createFromBoardItem } from "../../lib/api/library.js";
 import { getPlaybook } from "../../lib/api/playbooks.js";
+import { listStaff } from "../../lib/api/profiles.js";
+import { notifyItemAssignees } from "../../lib/api/taskNotify.js";
 import { useNavigate } from "react-router-dom";
 
 const WEEKDAY_OPTS = [
@@ -32,12 +33,26 @@ export default function ItemDrawer({ item, open, onClose, onSaved }) {
   const [editSeries, setEditSeries] = useState(false);
   const [championOpen, setChampionOpen] = useState(false);
   const [championMsg, setChampionMsg] = useState("");
+  const [staff, setStaff] = useState([]);
+  const [completeOpen, setCompleteOpen] = useState(false);
+  const [observation, setObservation] = useState("");
+  const [completeError, setCompleteError] = useState("");
+  const [mentionOpen, setMentionOpen] = useState(false);
+
+  useEffect(() => {
+    listStaff()
+      .then((rows) => setStaff((rows || []).filter((p) => p.active !== false && p.role !== "client")))
+      .catch(() => setStaff([]));
+  }, []);
 
   useEffect(() => {
     setDraft(item ? { ...item } : null);
     setShowRepeat(false);
     setEditSeries(false);
     setRecurrence(null);
+    setCompleteOpen(false);
+    setObservation("");
+    setCompleteError("");
     if (item?.id) {
       listItemUpdates(item.id).then(setUpdates).catch(() => setUpdates([]));
       if (item.recurrence_id) {
@@ -49,25 +64,106 @@ export default function ItemDrawer({ item, open, onClose, onSaved }) {
     }
   }, [item]);
 
+  const mentionSuggestions = useMemo(() => {
+    if (!mentionOpen) return [];
+    const at = comment.lastIndexOf("@");
+    if (at < 0) return [];
+    const q = comment.slice(at + 1).split(/\s/)[0].toLowerCase();
+    return staff
+      .filter((p) => p.id !== profile?.id)
+      .filter((p) => !q || String(p.name || "").toLowerCase().startsWith(q) || String(p.name || "").toLowerCase().split(/\s+/)[0].startsWith(q))
+      .slice(0, 6);
+  }, [comment, mentionOpen, staff, profile?.id]);
+
   if (!draft) {
     return <Drawer open={open} onClose={onClose} title="Item" children={null} />;
   }
 
-  const save = async (patch) => {
+  const save = async (patch, { notifyReason, notifyIds } = {}) => {
     setSaving(true);
     try {
       const next = { ...draft, ...patch };
       setDraft(next);
       await updateItem(draft.id, patch);
+      const targets = notifyIds === undefined ? null : notifyIds;
+      if (notifyReason && (targets === null || targets.length > 0)) {
+        try {
+          await notifyItemAssignees(draft.id, targets, notifyReason);
+        } catch (e) {
+          console.warn("Falha ao notificar responsáveis:", e?.message || e);
+        }
+      }
       onSaved?.();
     } finally {
       setSaving(false);
     }
   };
 
-  const saveThisOnly = async (patch) => {
-    // Só esta ocorrência: atualiza o item sem mexer na série
-    await save(patch);
+  const saveThisOnly = async (patch, opts) => save(patch, opts);
+
+  const toggleAssignee = async (profileId) => {
+    const current = draft.assignee_ids || [];
+    const exists = current.includes(profileId);
+    const nextIds = exists ? current.filter((id) => id !== profileId) : [...current, profileId];
+    await saveThisOnly(
+      { assignee_ids: nextIds },
+      exists ? undefined : { notifyReason: "assign", notifyIds: [profileId] },
+    );
+  };
+
+  const openComplete = () => {
+    setObservation("");
+    setCompleteError("");
+    setCompleteOpen(true);
+  };
+
+  const confirmComplete = async () => {
+    const obs = observation.trim();
+    if (!obs) {
+      setCompleteError("Descreva o que foi feito na observação/relatório.");
+      return;
+    }
+    setSaving(true);
+    setCompleteError("");
+    try {
+      await completeItem(draft.id, profile.id, { observation: obs });
+      setCompleteOpen(false);
+      onSaved?.();
+      onClose();
+    } catch (e) {
+      setCompleteError(e?.message || "Não foi possível concluir.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onStatusChange = async (v) => {
+    if (v === "done") {
+      openComplete();
+      return;
+    }
+    await saveThisOnly({ status: v });
+  };
+
+  const insertMention = (person) => {
+    const at = comment.lastIndexOf("@");
+    const first = String(person.name || "").split(/\s+/)[0];
+    const prefix = at >= 0 ? comment.slice(0, at) : comment;
+    setComment(`${prefix}@${first} `);
+    setMentionOpen(false);
+  };
+
+  const sendComment = async () => {
+    if (!comment.trim()) return;
+    setSaving(true);
+    try {
+      await addComment(draft.id, profile.id, comment.trim(), { staff });
+      setComment("");
+      setMentionOpen(false);
+      setUpdates(await listItemUpdates(draft.id));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const saveSeries = async () => {
@@ -113,7 +209,9 @@ export default function ItemDrawer({ item, open, onClose, onSaved }) {
       footer={
         <>
           <Btn variant="secondary" onClick={onClose}>Fechar</Btn>
-          <Btn onClick={() => completeItem(draft.id, profile.id).then(() => { onSaved?.(); onClose(); })}>Concluir</Btn>
+          {draft.status !== "done" && (
+            <Btn onClick={openComplete}>Marcar como feito</Btn>
+          )}
         </>
       }
     >
@@ -128,13 +226,13 @@ export default function ItemDrawer({ item, open, onClose, onSaved }) {
         <Select
           label="Status"
           value={draft.status || "todo"}
-          onChange={(v) => saveThisOnly({ status: v })}
+          onChange={onStatusChange}
           options={[
             { value: "todo", label: "A Fazer" },
             { value: "doing", label: "Em Andamento" },
-            { value: "waiting", label: "Aguardando Cliente" },
+            { value: "waiting", label: "Aguardando" },
             { value: "review", label: "Em Revisão" },
-            { value: "done", label: "Concluído" },
+            { value: "done", label: "Concluído / Feito" },
           ]}
         />
         <Select
@@ -148,53 +246,70 @@ export default function ItemDrawer({ item, open, onClose, onSaved }) {
             { value: "baixa", label: "Baixa" },
           ]}
         />
-        <Input label="Prazo" type="date" value={draft.due_date || ""} onChange={(v) => saveThisOnly({ due_date: v || null })} />
+        <Input
+          label="Prazo"
+          type="date"
+          value={draft.due_date || ""}
+          onChange={(v) =>
+            saveThisOnly(
+              { due_date: v || null },
+              { notifyReason: "due_change", notifyIds: draft.assignee_ids || [] },
+            )
+          }
+        />
+        <div>
+          <p style={{ margin: "0 0 8px", fontSize: 12, color: T.goldMuted, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em" }}>
+            Responsáveis
+          </p>
+          <p style={{ margin: "0 0 10px", fontSize: 12, color: T.textMuted }}>
+            Quem for marcado recebe a tarefa no WhatsApp (45 9906-1907), com lembrete de alterar o status ao concluir.
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {staff.map((p) => {
+              const on = (draft.assignee_ids || []).includes(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  disabled={saving}
+                  onClick={() => toggleAssignee(p.id)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "8px 12px",
+                    borderRadius: T.radius.sm,
+                    border: `1px solid ${on ? T.goldBorder : T.border}`,
+                    background: on ? T.goldDim : "transparent",
+                    color: on ? T.goldLight : T.textSec,
+                    cursor: saving ? "not-allowed" : "pointer",
+                    fontFamily: FONT.sans,
+                    fontSize: 13,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 99,
+                      background: on ? T.gold : T.border,
+                    }}
+                  />
+                  {p.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <Input label="Descrição" textarea value={draft.description || ""} onChange={(v) => setDraft((d) => ({ ...d, description: v }))} />
         <Btn size="sm" onClick={() => saveThisOnly({ description: draft.description })}>Salvar descrição</Btn>
         <Input label="Instruções" textarea value={draft.instructions || ""} onChange={(v) => setDraft((d) => ({ ...d, instructions: v }))} />
         <Btn size="sm" onClick={() => saveThisOnly({ instructions: draft.instructions })}>Salvar instruções</Btn>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.textSec }}>
-          <input type="checkbox" checked={Boolean(draft.visible_to_client)} onChange={(e) => saveThisOnly({ visible_to_client: e.target.checked })} />
-          Visível para o cliente
-        </label>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: T.textSec }}>
-          <input
-            type="checkbox"
-            checked={Boolean(draft.requires_client_approval)}
-            onChange={(e) => saveThisOnly({ requires_client_approval: e.target.checked })}
-          />
-          Requer aprovação do cliente
-        </label>
-        {draft.client_id && draft.requires_client_approval && (!draft.client_approval_status || draft.client_approval_status === "ajuste_solicitado") && (
-          <Btn
-            size="sm"
-            variant="outline"
-            disabled={saving}
-            onClick={async () => {
-              setSaving(true);
-              try {
-                await submitItemForClientApproval(draft.id);
-                setDraft((d) => ({ ...d, client_approval_status: "pendente" }));
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
-            Enviar para aprovação do cliente
-          </Btn>
-        )}
-        {draft.client_approval_status && (
-          <p style={{ margin: 0, fontSize: 12, color: T.textMuted }}>
-            Aprovação: {draft.client_approval_status}
-            {draft.approved_first_try === true && " · primeira tentativa"}
-          </p>
-        )}
 
         {(draft.client_id || (draft.labels || []).includes("criativos")) && (
           <Btn size="sm" variant="outline" onClick={() => { setChampionMsg(""); setChampionOpen(true); }}>Marcar como campeão</Btn>
         )}
 
-        {/* Recorrência */}
         <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 14 }}>
           <p style={{ fontSize: 12, color: T.goldMuted, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em", margin: "0 0 10px" }}>Repetir</p>
           {recurrence ? (
@@ -262,7 +377,6 @@ export default function ItemDrawer({ item, open, onClose, onSaved }) {
                 <Btn size="sm" variant="secondary" onClick={() => setShowRepeat(false)}>Cancelar</Btn>
                 <Btn size="sm" disabled={saving} onClick={enableRepeat}>Ativar repetição</Btn>
               </div>
-              <p style={{ margin: 0, fontSize: 11, color: T.textMuted }}>O item atual vira o modelo (oculto) e as ocorrências passam a ser geradas automaticamente.</p>
             </div>
           ) : (
             <Btn size="sm" variant="outline" onClick={() => setShowRepeat(true)}>🔁 Repetir…</Btn>
@@ -270,15 +384,91 @@ export default function ItemDrawer({ item, open, onClose, onSaved }) {
         </div>
 
         <div>
-          <p style={{ fontSize: 12, color: T.goldMuted, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em" }}>Updates</p>
-          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-            <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Comentar..." style={{ flex: 1, background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 8, padding: "8px 10px", color: T.text, fontFamily: FONT.sans, fontSize: 13 }} />
-            <Btn size="sm" onClick={async () => {
-              if (!comment.trim()) return;
-              await addComment(draft.id, profile.id, comment.trim());
-              setComment("");
-              setUpdates(await listItemUpdates(draft.id));
-            }}>Enviar</Btn>
+          <p style={{ fontSize: 12, color: T.goldMuted, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em" }}>Updates / @menções</p>
+          <p style={{ margin: "0 0 8px", fontSize: 12, color: T.textMuted }}>
+            Use @Leo @Thiago @Gustavo @Raul — a pessoa recebe notificação no portal e no WhatsApp.
+          </p>
+          <div style={{ position: "relative", marginBottom: 10 }}>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                value={comment}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setComment(v);
+                  setMentionOpen(v.includes("@"));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    sendComment();
+                  }
+                }}
+                placeholder="Comentar… use @Nome para mencionar"
+                style={{ flex: 1, background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 8, padding: "8px 10px", color: T.text, fontFamily: FONT.sans, fontSize: 13 }}
+              />
+              <Btn size="sm" disabled={saving} onClick={sendComment}>Enviar</Btn>
+            </div>
+            {mentionSuggestions.length > 0 && (
+              <div style={{
+                position: "absolute",
+                left: 0,
+                right: 72,
+                top: "100%",
+                marginTop: 4,
+                background: T.bgElevated,
+                border: `1px solid ${T.goldBorder}`,
+                borderRadius: 8,
+                zIndex: 5,
+                overflow: "hidden",
+              }}>
+                {mentionSuggestions.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => insertMention(p)}
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      textAlign: "left",
+                      padding: "8px 12px",
+                      border: "none",
+                      background: "transparent",
+                      color: T.text,
+                      cursor: "pointer",
+                      fontSize: 13,
+                      fontFamily: FONT.sans,
+                    }}
+                  >
+                    @{String(p.name || "").split(/\s+/)[0]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+            {staff.filter((p) => p.id !== profile?.id).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  const first = String(p.name || "").split(/\s+/)[0];
+                  setComment((c) => `${c}${c && !c.endsWith(" ") ? " " : ""}@${first} `);
+                  setMentionOpen(false);
+                }}
+                style={{
+                  padding: "4px 8px",
+                  borderRadius: 6,
+                  border: `1px solid ${T.border}`,
+                  background: "transparent",
+                  color: T.goldLight,
+                  cursor: "pointer",
+                  fontSize: 11,
+                  fontFamily: FONT.sans,
+                }}
+              >
+                @{String(p.name || "").split(/\s+/)[0]}
+              </button>
+            ))}
           </div>
           {updates.map((u) => (
             <div key={u.id} style={{ padding: "8px 0", borderBottom: `1px solid ${T.border}` }}>
@@ -288,6 +478,32 @@ export default function ItemDrawer({ item, open, onClose, onSaved }) {
           ))}
         </div>
       </div>
+
+      <Modal
+        open={completeOpen}
+        onClose={() => !saving && setCompleteOpen(false)}
+        title="Finalizar tarefa"
+        footer={
+          <>
+            <Btn variant="secondary" disabled={saving} onClick={() => setCompleteOpen(false)}>Cancelar</Btn>
+            <Btn disabled={saving} onClick={confirmComplete}>{saving ? "Salvando…" : "Concluir e avisar"}</Btn>
+          </>
+        }
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <p style={{ margin: 0, fontSize: 13, color: T.textSec }}>
+            Descreva o que foi feito. O Leo recebe no WhatsApp quem finalizou + este relatório.
+          </p>
+          <Input
+            label="Observação / relatório da tarefa finalizada"
+            textarea
+            value={observation}
+            onChange={setObservation}
+            placeholder="Ex.: revisei os ads, pausei criativo X, subi 3 novos…"
+          />
+          {completeError && <p style={{ margin: 0, fontSize: 12, color: T.danger }}>{completeError}</p>}
+        </div>
+      </Modal>
 
       <Modal open={championOpen} onClose={() => setChampionOpen(false)} title="Biblioteca — campeão" footer={
         <>

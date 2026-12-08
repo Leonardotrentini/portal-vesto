@@ -7,7 +7,7 @@ import {
 import { T, FONT, LOGO_URL, ambientBg } from "../../theme.js";
 import { Btn, Avatar } from "../../components/ui/index.jsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
-import { listClients } from "../../lib/api/clients.js";
+import { listClientsLite } from "../../lib/api/clients.js";
 import { listMyNotifications, markAllRead } from "../../lib/api/notifications.js";
 import GlobalSearch from "./GlobalSearch.jsx";
 
@@ -23,8 +23,20 @@ export default function AppShell() {
 
   useEffect(() => {
     if (!isStaff) return;
-    listClients().then(setClients).catch(() => setClients([]));
-    listMyNotifications().then((rows) => setNotifs(rows.filter((n) => !n.read_at))).catch(() => {});
+    let cancelled = false;
+    // Deferir dados secundários para não competir com a página inicial
+    const t = window.setTimeout(() => {
+      listClientsLite()
+        .then((rows) => { if (!cancelled) setClients(rows); })
+        .catch(() => { if (!cancelled) setClients([]); });
+      listMyNotifications()
+        .then((rows) => { if (!cancelled) setNotifs(rows.filter((n) => !n.read_at)); })
+        .catch(() => {});
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
   }, [isStaff]);
 
   const toggle = () => setCollapsed((v) => {
@@ -62,7 +74,6 @@ export default function AppShell() {
   if (isClient) {
     return (
       <div style={{ minHeight: "100vh", ...ambientBg, display: "flex", flexDirection: "column", position: "relative" }}>
-        <div className="vesto-noise" />
         <header
           style={{
             borderBottom: `1px solid ${T.border}`,
@@ -71,8 +82,7 @@ export default function AppShell() {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            background: T.bgGlass,
-            backdropFilter: "blur(14px)",
+            background: T.bgCard,
             position: "relative",
             zIndex: 2,
           }}
@@ -90,19 +100,17 @@ export default function AppShell() {
   }
 
   return (
-    <div style={{ minHeight: "100vh", ...ambientBg, display: "flex", flexDirection: "column", position: "relative" }}>
-      <div className="vesto-noise" />
+    <div style={{ height: "100vh", maxHeight: "100dvh", ...ambientBg, display: "flex", flexDirection: "column", position: "relative", overflow: "hidden" }}>
       <header
         style={{
           borderBottom: `1px solid ${T.border}`,
           padding: "0 18px",
           height: 58,
+          flexShrink: 0,
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          background: T.bgGlass,
-          backdropFilter: "blur(16px)",
-          WebkitBackdropFilter: "blur(16px)",
+          background: T.bgCard,
           position: "relative",
           zIndex: 5,
           boxShadow: "0 1px 0 rgba(196,169,98,0.06)",
@@ -186,9 +194,8 @@ export default function AppShell() {
             display: "flex",
             flexDirection: "column",
             flexShrink: 0,
-            background: "rgba(6, 26, 16, 0.55)",
-            backdropFilter: "blur(8px)",
-            transition: `width ${T.motion.slow}`,
+            background: T.bgDeep,
+            transition: `width ${T.motion.base}`,
             overflow: "hidden",
           }}
         >

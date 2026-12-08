@@ -1,20 +1,44 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { AuthProvider, useAuth } from "./features/auth/AuthProvider.jsx";
 import LoginScreen from "./features/auth/LoginScreen.jsx";
 import ChangePasswordScreen from "./features/auth/ChangePasswordScreen.jsx";
 import AppShell from "./features/layout/AppShell.jsx";
-import MyDayPage from "./features/my-day/MyDayPage.jsx";
-import GeneralPanelPage from "./features/general-panel/GeneralPanelPage.jsx";
-import BoardsListPage, { BoardDetailPage } from "./features/boards/BoardsPage.jsx";
-import { ClientsListPage, ClientWorkspacePage } from "./features/clients/ClientsPage.jsx";
-import AdminPage from "./features/admin/AdminPage.jsx";
-import ClientPortalPage from "./features/client-portal/ClientPortalPage.jsx";
-import LibraryPage from "./features/library/LibraryPage.jsx";
-import IndicadoresPage from "./features/indicators/IndicadoresPage.jsx";
-import PlaybooksPage from "./features/playbooks/PlaybooksPage.jsx";
-import ContentPage from "./features/content/ContentPage.jsx";
 import { T } from "./theme.js";
+
+const MyDayPage = lazy(() => import("./features/my-day/MyDayPage.jsx"));
+const GeneralPanelPage = lazy(() => import("./features/general-panel/GeneralPanelPage.jsx"));
+const BoardsListPage = lazy(() =>
+  import("./features/boards/BoardsPage.jsx").then((m) => ({ default: m.BoardsListPage })),
+);
+const BoardDetailPage = lazy(() =>
+  import("./features/boards/BoardsPage.jsx").then((m) => ({ default: m.BoardDetailPage })),
+);
+const ClientsListPage = lazy(() =>
+  import("./features/clients/ClientsPage.jsx").then((m) => ({ default: m.ClientsListPage })),
+);
+const ClientWorkspacePage = lazy(() =>
+  import("./features/clients/ClientsPage.jsx").then((m) => ({ default: m.ClientWorkspacePage })),
+);
+const AdminPage = lazy(() => import("./features/admin/AdminPage.jsx"));
+const ClientPortalPage = lazy(() => import("./features/client-portal/ClientPortalPage.jsx"));
+const LibraryPage = lazy(() => import("./features/library/LibraryPage.jsx"));
+const IndicadoresPage = lazy(() => import("./features/indicators/IndicadoresPage.jsx"));
+const PlaybooksPage = lazy(() => import("./features/playbooks/PlaybooksPage.jsx"));
+const ContentPage = lazy(() => import("./features/content/ContentPage.jsx"));
+
+function PageLoader() {
+  return (
+    <div style={{ flex: 1, minHeight: 240, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <Loader2 size={22} style={{ color: T.gold, animation: "spin 0.8s linear infinite" }} />
+    </div>
+  );
+}
+
+function Lazy({ children }) {
+  return <Suspense fallback={<PageLoader />}>{children}</Suspense>;
+}
 
 function RootRedirect() {
   const { isClient } = useAuth();
@@ -27,7 +51,7 @@ function AuthGate() {
   if (loading) {
     return (
       <div style={{ minHeight: "100vh", background: T.bg, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <Loader2 size={24} style={{ color: T.gold, animation: "spin 1s linear infinite" }} />
+        <Loader2 size={24} style={{ color: T.gold, animation: "spin 0.8s linear infinite" }} />
       </div>
     );
   }
@@ -49,7 +73,7 @@ function AuthGate() {
     return (
       <Routes>
         <Route element={<AppShell />}>
-          <Route path="/portal" element={<ClientPortalPage />} />
+          <Route path="/portal" element={<Lazy><ClientPortalPage /></Lazy>} />
           <Route path="/" element={<Navigate to="/portal" replace />} />
           <Route path="*" element={<Navigate to="/portal" replace />} />
         </Route>
@@ -65,18 +89,18 @@ function AuthGate() {
     <Routes>
       <Route element={<AppShell />}>
         <Route path="/" element={<RootRedirect />} />
-        <Route path="/meu-dia" element={<MyDayPage />} />
-        <Route path="/painel-geral" element={<GeneralPanelPage />} />
-        <Route path="/quadros" element={<BoardsListPage />} />
-        <Route path="/quadros/:boardId" element={<BoardDetailPage />} />
-        <Route path="/clientes" element={<ClientsListPage />} />
-        <Route path="/clientes/:clientId/:tab?" element={<ClientWorkspacePage />} />
-        <Route path="/admin" element={<AdminPage />} />
-        <Route path="/biblioteca" element={<LibraryPage />} />
-        <Route path="/indicadores" element={<IndicadoresPage />} />
-        <Route path="/playbooks" element={<PlaybooksPage />} />
-        <Route path="/playbooks/:slug" element={<PlaybooksPage />} />
-        <Route path="/conteudo-vesto" element={<ContentPage clientId={null} title="Conteúdo Vesto" />} />
+        <Route path="/meu-dia" element={<Lazy><MyDayPage /></Lazy>} />
+        <Route path="/painel-geral" element={<Lazy><GeneralPanelPage /></Lazy>} />
+        <Route path="/quadros" element={<Lazy><BoardsListPage /></Lazy>} />
+        <Route path="/quadros/:boardId" element={<Lazy><BoardDetailPage /></Lazy>} />
+        <Route path="/clientes" element={<Lazy><ClientsListPage /></Lazy>} />
+        <Route path="/clientes/:clientId/:tab?" element={<Lazy><ClientWorkspacePage /></Lazy>} />
+        <Route path="/admin" element={<Lazy><AdminPage /></Lazy>} />
+        <Route path="/biblioteca" element={<Lazy><LibraryPage /></Lazy>} />
+        <Route path="/indicadores" element={<Lazy><IndicadoresPage /></Lazy>} />
+        <Route path="/playbooks" element={<Lazy><PlaybooksPage /></Lazy>} />
+        <Route path="/playbooks/:slug" element={<Lazy><PlaybooksPage /></Lazy>} />
+        <Route path="/conteudo-vesto" element={<Lazy><ContentPage clientId={null} title="Conteúdo Vesto" /></Lazy>} />
         <Route path="/login" element={<Navigate to="/meu-dia" replace />} />
         <Route path="*" element={<Navigate to="/meu-dia" replace />} />
       </Route>

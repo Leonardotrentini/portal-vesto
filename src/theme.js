@@ -50,14 +50,11 @@ export const FONT = {
 export const LOGO_URL = "/logo-vesto.png";
 export const LOGO_SM = LOGO_URL;
 
-/** Fundo ambiente reutilizável (gradiente + vinheta). */
+/** Fundo ambiente leve (sem background-attachment:fixed — custa caro no scroll). */
 export const ambientBg = {
   backgroundColor: T.bg,
   backgroundImage: `
-    radial-gradient(ellipse 90% 55% at 50% -10%, rgba(20, 61, 42, 0.55) 0%, transparent 55%),
-    radial-gradient(ellipse 50% 40% at 100% 0%, rgba(196, 169, 98, 0.06) 0%, transparent 45%),
-    radial-gradient(ellipse 40% 35% at 0% 100%, rgba(107, 158, 120, 0.05) 0%, transparent 50%),
+    radial-gradient(ellipse 80% 50% at 50% -8%, rgba(20, 61, 42, 0.45) 0%, transparent 55%),
     linear-gradient(180deg, ${T.bg} 0%, ${T.bgDeep} 100%)
   `,
-  backgroundAttachment: "fixed",
 };

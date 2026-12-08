@@ -21,9 +21,25 @@ export function ClientsListPage() {
   const [clients, setClients] = useState([]);
   const [staff, setStaff] = useState([]);
   const [filters, setFilters] = useState({ owner: "", executor: "", phase: "", health: "" });
+  const emptyClientForm = () => ({
+    name: "",
+    company: "",
+    phone: "",
+    email: "",
+    bm: "",
+    ad_account_id: "",
+    drive_criativos: "",
+    drive_catalogo: "",
+    orcamento_mensal: "",
+    vendedores: [{ name: "", phone: "" }],
+    createOnboarding: true,
+    executor_id: "",
+  });
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", company: "", email: "", nicho: "", createOnboarding: true, executor_id: "" });
+  const [form, setForm] = useState(emptyClientForm);
   const [tempPass, setTempPass] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [createError, setCreateError] = useState("");
   const { profile } = useAuth();
   const navigate = useNavigate();
 
@@ -38,43 +54,95 @@ export function ClientsListPage() {
     return true;
   }), [clients, filters]);
 
-  const create = async () => {
-    const client = await createClient({
-      name: form.name,
-      company: form.company,
-      login_email: form.email,
-      nicho: form.nicho || null,
-      owner_id: profile.id,
-      executor_id: form.executor_id || null,
-      phase: form.createOnboarding ? "onboarding" : "rotina",
+  const updateVendedor = (index, field, value) => {
+    setForm((f) => {
+      const vs = [...(f.vendedores || [])];
+      vs[index] = { ...vs[index], [field]: value };
+      return { ...f, vendedores: vs };
     });
-    let passwordInfo = null;
-    if (form.email) {
-      try {
-        passwordInfo = await createUser({
-          email: form.email,
-          name: form.name || form.company,
-          role: "client",
+  };
+
+  const create = async () => {
+    if (saving) return;
+    const company = form.company.trim();
+    const contactName = form.name.trim();
+    if (!contactName) {
+      setCreateError("Informe o nome do contato.");
+      return;
+    }
+    if (!company) {
+      setCreateError("Informe o nome da empresa.");
+      return;
+    }
+    const already = clients.find((c) => (c.company || "").trim().toLowerCase() === company.toLowerCase());
+    if (already) {
+      setCreateError("Já existe um cliente com esse nome.");
+      return;
+    }
+
+    const orcamentoRaw = String(form.orcamento_mensal || "").replace(/[^\d,.]/g, "").replace(",", ".");
+    const orcamento = orcamentoRaw ? Number(orcamentoRaw) : null;
+    const vendedores = (form.vendedores || [])
+      .map((v) => ({ name: (v.name || "").trim(), phone: (v.phone || "").trim() }))
+      .filter((v) => v.name || v.phone);
+
+    setSaving(true);
+    setCreateError("");
+    try {
+      const noteParts = [];
+      if (form.phone.trim()) noteParts.push(`Telefone empresa: ${form.phone.trim()}`);
+      const client = await createClient({
+        name: contactName,
+        company,
+        login_email: form.email.trim() || null,
+        bm: form.bm.trim() || null,
+        pixel: form.ad_account_id.trim() || null,
+        drive_link: form.drive_criativos.trim() || null,
+        catalogo: {
+          type: "drive",
+          value: form.drive_catalogo.trim() || "",
+          fileName: "",
+        },
+        vendedores,
+        orcamento_mensal: Number.isFinite(orcamento) ? orcamento : null,
+        notes: noteParts.length ? noteParts.join("\n") : null,
+        owner_id: profile.id,
+        executor_id: form.executor_id || null,
+        phase: form.createOnboarding ? "onboarding" : "rotina",
+      });
+      let passwordInfo = null;
+      if (form.email.trim()) {
+        try {
+          passwordInfo = await createUser({
+            email: form.email.trim(),
+            name: contactName || company,
+            role: "client",
+            client_id: client.id,
+          });
+          setTempPass(passwordInfo);
+        } catch (e) {
+          console.warn(e);
+        }
+      }
+      if (form.createOnboarding) {
+        const board = await createBoard({
+          name: client.company,
+          kind: "client",
+          visibility: "team",
+          owner_id: profile.id,
           client_id: client.id,
         });
-        setTempPass(passwordInfo);
-      } catch (e) {
-        console.warn(e);
+        await seedDefaultBoardStructure(board.id);
       }
+      setOpen(false);
+      setForm(emptyClientForm());
+      await load();
+      if (!passwordInfo) navigate(`/clientes/${client.id}`);
+    } catch (e) {
+      setCreateError(e?.message || "Falha ao criar cliente.");
+    } finally {
+      setSaving(false);
     }
-    if (form.createOnboarding) {
-      const board = await createBoard({
-        name: client.company,
-        kind: "client",
-        visibility: "team",
-        owner_id: profile.id,
-        client_id: client.id,
-      });
-      await seedDefaultBoardStructure(board.id);
-    }
-    setOpen(false);
-    await load();
-    if (!passwordInfo) navigate(`/clientes/${client.id}`);
   };
 
   return (
@@ -105,16 +173,70 @@ export function ClientsListPage() {
         ))}
       </div>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Onboarding — Novo Cliente" wide footer={<><Btn variant="secondary" onClick={() => setOpen(false)}>Cancelar</Btn><Btn onClick={create}>Criar Cliente</Btn></>}>
+      <Modal
+        open={open}
+        onClose={() => !saving && setOpen(false)}
+        title="Onboarding — Novo Cliente"
+        wide
+        footer={
+          <>
+            <Btn variant="secondary" disabled={saving} onClick={() => setOpen(false)}>Cancelar</Btn>
+            <Btn disabled={saving} onClick={create}>{saving ? "Criando…" : "Criar Cliente"}</Btn>
+          </>
+        }
+      >
         <div style={{ display: "grid", gap: 12 }}>
+          <Input label="Nome" value={form.name} onChange={(v) => setForm((f) => ({ ...f, name: v }))} placeholder="Nome do contato principal" />
           <Input label="Empresa" value={form.company} onChange={(v) => setForm((f) => ({ ...f, company: v }))} />
-          <Input label="Contato" value={form.name} onChange={(v) => setForm((f) => ({ ...f, name: v }))} />
+          <Input label="Número da empresa" value={form.phone} onChange={(v) => setForm((f) => ({ ...f, phone: v }))} placeholder="WhatsApp / telefone comercial" />
           <Input label="E-mail de acesso" value={form.email} onChange={(v) => setForm((f) => ({ ...f, email: v }))} />
+          <Input label="Nome do BM" value={form.bm} onChange={(v) => setForm((f) => ({ ...f, bm: v }))} placeholder="Business Manager" />
+          <Input label="ID da conta de anúncios" value={form.ad_account_id} onChange={(v) => setForm((f) => ({ ...f, ad_account_id: v }))} placeholder="act_…" />
+          <Input label="Link do Drive de criativos" value={form.drive_criativos} onChange={(v) => setForm((f) => ({ ...f, drive_criativos: v }))} placeholder="https://drive.google.com/…" />
+          <Input label="Link do Drive de catálogo" value={form.drive_catalogo} onChange={(v) => setForm((f) => ({ ...f, drive_catalogo: v }))} placeholder="https://drive.google.com/…" />
+          <Input label="Orçamento mensal em tráfego" value={form.orcamento_mensal} onChange={(v) => setForm((f) => ({ ...f, orcamento_mensal: v }))} placeholder="Ex: 5000" />
+
+          <div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <p style={{ margin: 0, fontSize: 12, color: T.goldMuted, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em" }}>
+                Vendedores (leads)
+              </p>
+              <Btn
+                size="sm"
+                variant="ghost"
+                onClick={() => setForm((f) => ({ ...f, vendedores: [...(f.vendedores || []), { name: "", phone: "" }] }))}
+              >
+                + Adicionar
+              </Btn>
+            </div>
+            <p style={{ margin: "0 0 8px", fontSize: 12, color: T.textMuted }}>
+              Nome e número de cada vendedor que vai receber os leads.
+            </p>
+            <div style={{ display: "grid", gap: 8 }}>
+              {(form.vendedores || []).map((v, i) => (
+                <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "end" }}>
+                  <Input label={i === 0 ? "Nome" : ""} value={v.name} onChange={(val) => updateVendedor(i, "name", val)} placeholder="Nome" />
+                  <Input label={i === 0 ? "Número" : ""} value={v.phone} onChange={(val) => updateVendedor(i, "phone", val)} placeholder="(00) 00000-0000" />
+                  {(form.vendedores || []).length > 1 ? (
+                    <Btn
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setForm((f) => ({ ...f, vendedores: f.vendedores.filter((_, idx) => idx !== i) }))}
+                    >
+                      Remover
+                    </Btn>
+                  ) : <span />}
+                </div>
+              ))}
+            </div>
+          </div>
+
           <Select label="Executor" value={form.executor_id} onChange={(v) => setForm((f) => ({ ...f, executor_id: v }))} options={[{ value: "", label: "—" }, ...staff.map((s) => ({ value: s.id, label: s.name }))]} />
           <label style={{ display: "flex", gap: 8, alignItems: "center", color: T.textSec, fontSize: 13 }}>
             <input type="checkbox" checked={form.createOnboarding} onChange={(e) => setForm((f) => ({ ...f, createOnboarding: e.target.checked }))} />
             Criar quadro de onboarding
           </label>
+          {createError && <p style={{ margin: 0, fontSize: 12, color: T.danger }}>{createError}</p>}
         </div>
       </Modal>
 

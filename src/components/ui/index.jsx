@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { T, FONT } from "../../theme.js";
 
@@ -205,14 +206,14 @@ export function Select({ label, value, onChange, options }) {
 }
 
 export function Modal({ open, onClose, title, children, wide, footer }) {
-  if (!open) return null;
-  return (
+  if (!open || typeof document === "undefined") return null;
+  return createPortal(
     <div
       onClick={onClose}
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 50,
+        zIndex: 1000,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -282,14 +283,15 @@ export function Modal({ open, onClose, title, children, wide, footer }) {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 export function Drawer({ open, onClose, title, children, width = 480, footer }) {
-  if (!open) return null;
-  return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 60 }}>
+  if (!open || typeof document === "undefined") return null;
+  return createPortal(
+    <div style={{ position: "fixed", inset: 0, zIndex: 1000 }}>
       <div
         onClick={onClose}
         style={{
@@ -364,7 +366,8 @@ export function Drawer({ open, onClose, title, children, width = 480, footer }) 
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -45,12 +45,18 @@ export function AuthProvider({ children }) {
       }
     })();
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, s) => {
+    const { data: sub } = supabase.auth.onAuthStateChange(async (event, s) => {
       setSession(s);
-      if (s?.user) {
-        try { await loadProfile(s.user.id); } catch (e) { setError(e.message); }
-      } else {
+      if (!s?.user) {
         setProfile(null);
+        return;
+      }
+      // Evita reload duplicado do perfil no boot / TOKEN_REFRESHED
+      if (event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") return;
+      try {
+        await loadProfile(s.user.id);
+      } catch (e) {
+        setError(e.message);
       }
     });
 

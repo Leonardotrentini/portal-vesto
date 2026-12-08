@@ -244,7 +244,29 @@ export default function AdminPage() {
           <Input label="Config JSON (substitua segredos ao editar)" textarea value={JSON.stringify(integration.whatsapp_config || {}, null, 2)} onChange={(v) => {
             try { setIntegration((i) => ({ ...i, whatsapp_config: JSON.parse(v) })); } catch {}
           }} />
-          <Btn style={{ marginTop: 12 }} onClick={() => updateIntegrationSettings(integration).then(load)}>Salvar integração</Btn>
+          <p style={{ margin: "12px 0 0", fontSize: 12, color: T.textMuted }}>
+            Remetente operacional: {integration.whatsapp_config?.from_label || "45 9906-1907"} ({integration.whatsapp_config?.from_number || "554599061907"}).
+            A instância Evolution/Z-API precisa ser esse número.
+          </p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+            <Btn onClick={() => updateIntegrationSettings(integration).then(load)}>Salvar integração</Btn>
+            <Btn
+              variant="outline"
+              onClick={async () => {
+                const { data: sessionData } = await supabase.auth.getSession();
+                const token = sessionData?.session?.access_token;
+                const res = await fetch("/api/whatsapp-dispatch", {
+                  method: "POST",
+                  headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+                });
+                const body = await res.json().catch(() => ({}));
+                setPreview(res.ok ? `Fila: ${body.processed || 0} processados` : (body.error || "Falha no dispatch"));
+                load();
+              }}
+            >
+              Processar fila WhatsApp
+            </Btn>
+          </div>
         </div>
       )}
 

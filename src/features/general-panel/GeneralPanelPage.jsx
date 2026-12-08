@@ -12,6 +12,7 @@ import { updateItem, createItem } from "../../lib/api/items.js";
 import { listBoards } from "../../lib/api/boards.js";
 import { listContractRenewalsNext30Days } from "../../lib/api/clientProfile.js";
 import { listTodaySnapshots } from "../../lib/api/accountsScan.js";
+import { notifyItemAssignees } from "../../lib/api/taskNotify.js";
 
 export default function GeneralPanelPage() {
   const { profile, isAdmin, isStaff } = useAuth();
@@ -148,6 +149,7 @@ export default function GeneralPanelPage() {
                 const it = items.find((x) => x.id === id);
                 const next = Array.from(new Set([...(it?.assignee_ids || []).filter((a) => a !== profile?.id), p.id]));
                 await updateItem(id, { assignee_ids: [p.id] });
+                try { await notifyItemAssignees(id, [p.id], "assign"); } catch { /* silent */ }
                 setDay((d) => d);
                 const { data } = await supabase.from("items").select("*, clients(company), boards(name)").eq("archived", false).or(`due_date.eq.${day},and(due_date.lt.${day},status.neq.done)`);
                 setItems(data || []);

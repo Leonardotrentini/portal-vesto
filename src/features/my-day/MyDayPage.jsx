@@ -1,58 +1,102 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Plus, Check } from "lucide-react";
+import { Plus } from "lucide-react";
 import { T, FONT } from "../../theme.js";
-import { Btn, panelStyle, sectionLabel, EmptyState, PageHeader } from "../../components/ui/index.jsx";
+import { Btn, panelStyle, sectionLabel, PageHeader, Modal, Input, Select } from "../../components/ui/index.jsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { getGreeting, todayKey, daysUntilDeadline, formatDayLabel, nowSP, dateKey } from "../../lib/dates.js";
-import { listMyDayItems, createItem, completeItem, getItem } from "../../lib/api/items.js";
-import { listClients } from "../../lib/api/clients.js";
+import { listMyDayItems, listTeamDayItems, createItem, completeItem, getItem } from "../../lib/api/items.js";
+import { listClientsLite } from "../../lib/api/clients.js";
+import { listStaff } from "../../lib/api/profiles.js";
 import { listBoards } from "../../lib/api/boards.js";
 import { supabase } from "../../lib/supabase.js";
-import ItemDrawer from "../boards/ItemDrawer.jsx";
 import CheckinCards from "./CheckinCards.jsx";
 
+const ItemDrawer = lazy(() => import("../boards/ItemDrawer.jsx"));
+
+const emptyForm = {
+  title: "",
+  client_id: "",
+  assignee_ids: [],
+  description: "",
+  priority: "media",
+  due_date: "",
+};
+
 export default function MyDayPage() {
-  const { profile } = useAuth();
+  const { profile, isAdmin } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState([]);
   const [clients, setClients] = useState([]);
+  const [staff, setStaff] = useState([]);
   const [personalBoardId, setPersonalBoardId] = useState(null);
   const [quickTitle, setQuickTitle] = useState("");
   const [loading, setLoading] = useState(true);
   const [selectedItem, setSelectedItem] = useState(null);
   const [notes, setNotes] = useState([]);
   const [noteText, setNoteText] = useState("");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [personFilter, setPersonFilter] = useState("all"); // all | profileId
+  const [waFeedback, setWaFeedback] = useState("");
+  const [completeTarget, setCompleteTarget] = useState(null);
+  const [completeObs, setCompleteObs] = useState("");
+  const [completeError, setCompleteError] = useState("");
+  const [completing, setCompleting] = useState(false);
 
-  const load = async () => {
+  const load = async ({ soft = false } = {}) => {
     if (!profile?.id) return;
-    setLoading(true);
+    if (!soft) setLoading(true);
     try {
-      const [its, cls, boards] = await Promise.all([
-        listMyDayItems(profile.id),
-        listClients().catch(() => []),
-        listBoards().catch(() => []),
+      const teamPromise = isAdmin
+        ? listStaff().then((team) => (team || []).filter((p) => p.active !== false)).catch(() => [])
+        : Promise.resolve([]);
+
+      const [its, team] = await Promise.all([
+        isAdmin ? listTeamDayItems().catch(() => listMyDayItems(profile.id)) : listMyDayItems(profile.id),
+        teamPromise,
       ]);
       setItems(its);
+      if (team.length) setStaff(team);
+      if (!soft) setLoading(false);
+
+      const [cls, boards] = await Promise.all([
+        listClientsLite().catch(() => []),
+        listBoards().catch(() => []),
+      ]);
       setClients(cls);
       const personal = boards.find((b) => b.kind === "personal" && b.owner_id === profile.id) || boards.find((b) => b.name === "Meu checklist");
       setPersonalBoardId(personal?.id || null);
 
-      const { data: n } = await supabase.from("personal_notes").select("*").eq("owner_id", profile.id).order("created_at", { ascending: false });
+      const { data: n } = await supabase
+        .from("personal_notes")
+        .select("id,text,created_at")
+        .eq("owner_id", profile.id)
+        .order("created_at", { ascending: false })
+        .limit(20);
       setNotes(n || []);
-    } finally {
-      setLoading(false);
+    } catch {
+      if (!soft) setLoading(false);
     }
   };
 
-  useEffect(() => { load(); }, [profile?.id]);
+  useEffect(() => { load(); }, [profile?.id, isAdmin]);
 
   useEffect(() => {
     const id = searchParams.get("item");
     if (!id) { setSelectedItem(null); return; }
     getItem(id).then(setSelectedItem).catch(() => {});
   }, [searchParams]);
+
+  const staffById = useMemo(() => Object.fromEntries(staff.map((p) => [p.id, p])), [staff]);
+
+  const visibleItems = useMemo(() => {
+    if (!isAdmin || personFilter === "all") return items;
+    return items.filter((it) => (it.assignee_ids || []).includes(personFilter));
+  }, [items, isAdmin, personFilter]);
 
   const today = todayKey();
   const grouped = useMemo(() => {
@@ -62,7 +106,7 @@ export default function MyDayPage() {
     const week = [];
     const noDue = [];
     const tomorrowKey = (() => { const d = nowSP(); d.setDate(d.getDate() + 1); return dateKey(d); })();
-    for (const it of items) {
+    for (const it of visibleItems) {
       if (!it.due_date) { noDue.push(it); continue; }
       const days = daysUntilDeadline(it.due_date);
       if (days < 0) overdue.push(it);
@@ -77,7 +121,7 @@ export default function MyDayPage() {
     };
     todayItems.sort(byPrio);
     return { overdue, todayItems, tomorrow, week, noDue };
-  }, [items, today]);
+  }, [visibleItems, today]);
 
   const counters = {
     atrasadas: grouped.overdue.length,
@@ -86,50 +130,185 @@ export default function MyDayPage() {
     semana: grouped.week.length,
   };
 
-  const addQuick = async () => {
-    const title = quickTitle.trim();
-    if (!title || !personalBoardId) return;
-    await createItem({
-      board_id: personalBoardId,
-      title,
+  const openCreateModal = (presetTitle = "") => {
+    setForm({
+      ...emptyForm,
+      title: presetTitle || quickTitle.trim(),
+      assignee_ids: profile?.id ? [profile.id] : [],
       due_date: today,
-      assignee_ids: [profile.id],
       priority: "media",
-      status: "todo",
-      created_by: profile.id,
     });
-    setQuickTitle("");
-    load();
+    setFormError("");
+    setModalOpen(true);
+    if (!staff.length) {
+      listStaff()
+        .then((team) => setStaff((team || []).filter((p) => p.active !== false)))
+        .catch(() => setStaff([]));
+    }
   };
 
-  const toggleDone = async (item) => {
-    await completeItem(item.id, profile.id);
-    load();
+  const toggleFormAssignee = (id) => {
+    setForm((f) => {
+      const cur = f.assignee_ids || [];
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      return { ...f, assignee_ids: next };
+    });
+  };
+
+  const submitTask = async () => {
+    const title = form.title.trim();
+    if (!title) {
+      setFormError("Informe o título da tarefa.");
+      return;
+    }
+    if (!form.assignee_ids?.length) {
+      setFormError("Selecione pelo menos um responsável.");
+      return;
+    }
+    if (!personalBoardId) {
+      setFormError("Quadro pessoal ainda não existe.");
+      return;
+    }
+
+    setSaving(true);
+    setFormError("");
+    try {
+      const created = await createItem({
+        board_id: personalBoardId,
+        title,
+        description: form.description.trim() || null,
+        client_id: form.client_id || null,
+        assignee_ids: form.assignee_ids,
+        priority: form.priority || "media",
+        due_date: form.due_date || today,
+        status: "todo",
+        created_by: profile.id,
+      });
+
+      const n = created?._notify;
+      if (n?.whatsapp_sent > 0) {
+        setWaFeedback(`WhatsApp enviado para ${n.whatsapp_sent} pessoa(s).`);
+      } else if (n?.whatsapp_skipped > 0) {
+        setWaFeedback("Tarefa criada, mas algum responsável está sem WhatsApp cadastrado.");
+      } else if (n?.error) {
+        setWaFeedback(`Tarefa criada. WhatsApp: ${n.error}`);
+      } else {
+        setWaFeedback("Tarefa criada e notificação disparada.");
+      }
+      window.setTimeout(() => setWaFeedback(""), 5000);
+
+      setModalOpen(false);
+      setQuickTitle("");
+      setForm(emptyForm);
+      await load();
+    } catch (e) {
+      setFormError(e?.message || "Não foi possível criar a tarefa.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleDone = (item, e) => {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
+    setCompleteTarget(item);
+    setCompleteObs("");
+    setCompleteError("");
+  };
+
+  const confirmQuickComplete = async () => {
+    if (!completeTarget) return;
+    const obs = completeObs.trim();
+    if (!obs) {
+      setCompleteError("Descreva o que foi feito no relatório.");
+      return;
+    }
+    setCompleting(true);
+    setCompleteError("");
+    try {
+      await completeItem(completeTarget.id, profile.id, { observation: obs });
+      setCompleteTarget(null);
+      setWaFeedback("Tarefa concluída. Leo avisado no WhatsApp.");
+      window.setTimeout(() => setWaFeedback(""), 4000);
+      await load({ soft: true });
+    } catch (err) {
+      setCompleteError(err?.message || "Não foi possível concluir a tarefa.");
+    } finally {
+      setCompleting(false);
+    }
   };
 
   const openItem = (item) => {
     setSearchParams({ item: item.id });
   };
 
-  const myClients = clients.filter((c) => c.owner_id === profile.id || c.executor_id === profile.id);
+  const myClients = clients.filter((c) => c.owner_id === profile?.id || c.executor_id === profile?.id);
+  const clientOptions = [
+    { value: "", label: "Interna / sem cliente" },
+    ...clients.map((c) => ({ value: c.id, label: c.company })),
+  ];
+  const formStaff = staff.length
+    ? staff
+    : profile?.id
+      ? [{ id: profile.id, name: profile.name || "Eu" }]
+      : [];
+
+  const assigneeLabel = (it) => {
+    const ids = it.assignee_ids || [];
+    if (!ids.length) return "Sem responsável";
+    return ids.map((id) => staffById[id]?.name || "—").join(", ");
+  };
 
   const Section = ({ title, color, list }) => (
-    <div style={{ marginBottom: 20 }}>
+    <div style={{ marginBottom: 20, position: "relative", zIndex: 2 }}>
       <p style={{ ...sectionLabel, color: color || T.goldMuted }}>{title} ({list.length})</p>
       {list.length === 0 ? (
         <p style={{ fontSize: 12, color: T.textMuted, fontStyle: "italic", margin: 0 }}>—</p>
       ) : list.map((it) => (
-        <div key={it.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 8, marginBottom: 6 }}>
-          <button type="button" onClick={() => toggleDone(it)} style={{ width: 20, height: 20, borderRadius: 5, border: `2px solid ${T.goldMuted}`, background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <Check size={11} style={{ opacity: 0 }} />
-          </button>
-          <button type="button" onClick={() => openItem(it)} style={{ flex: 1, textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: 0 }}>
+        <div
+          key={it.id}
+          onClick={() => openItem(it)}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            padding: "12px 14px",
+            background: T.bgInput,
+            border: `1px solid ${T.border}`,
+            borderRadius: 8,
+            marginBottom: 6,
+            cursor: "pointer",
+            position: "relative",
+            zIndex: 2,
+          }}
+        >
+          <button
+            type="button"
+            aria-label="Concluir tarefa"
+            onClick={(e) => toggleDone(it, e)}
+            style={{
+              width: 28,
+              height: 28,
+              flexShrink: 0,
+              borderRadius: 6,
+              border: `2px solid ${T.goldMuted}`,
+              background: "transparent",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: T.gold,
+            }}
+          />
+
+          <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
             <p style={{ margin: 0, fontSize: 13, color: T.text, fontWeight: 500 }}>{it.title}</p>
             <p style={{ margin: "3px 0 0", fontSize: 11, color: T.textMuted }}>
+              {isAdmin ? `${assigneeLabel(it)} · ` : ""}
               {it.boards?.name || "Quadro"} · {it.clients?.company || "Interna"} · {it.priority}
               {it.due_time ? ` · ${String(it.due_time).slice(0, 5)}` : ""}
             </p>
-          </button>
+          </div>
         </div>
       ))}
     </div>
@@ -144,10 +323,12 @@ export default function MyDayPage() {
       <PageHeader
         eyebrow={formatDayLabel(nowSP())}
         title={`${getGreeting()}, ${profile?.name?.split(" ")[0] || ""}.`}
-        subtitle="Foque no que move a operação hoje — check-in, tarefas e notas."
+        subtitle={isAdmin
+          ? "Visão admin — tarefas de toda a equipe, com filtro por pessoa."
+          : "Foque no que move a operação hoje — check-in, tarefas e notas."}
       />
 
-      <div className="vesto-enter vesto-enter-delay-1" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 12, marginBottom: 28 }}>
+      <div className="vesto-enter vesto-enter-delay-1" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 12, marginBottom: 20 }}>
         {[
           ["Atrasadas", counters.atrasadas, T.danger],
           ["Hoje", counters.hoje, T.warning],
@@ -161,20 +342,68 @@ export default function MyDayPage() {
         ))}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.4fr) minmax(280px, 0.9fr)", gap: 16 }}>
-        <div>
+      {isAdmin && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 20 }}>
+          {[
+            { id: "all", label: "Todos" },
+            ...staff.map((p) => ({ id: p.id, label: p.name })),
+          ].map((opt) => {
+            const on = personFilter === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPersonFilter(opt.id)}
+                style={{
+                  padding: "7px 12px",
+                  borderRadius: 8,
+                  border: `1px solid ${on ? T.goldBorder : T.border}`,
+                  background: on ? T.goldDim : "transparent",
+                  color: on ? T.goldLight : T.textSec,
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontFamily: FONT.sans,
+                  fontWeight: on ? 600 : 500,
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1.4fr) minmax(260px, 0.9fr)",
+          gap: 16,
+          alignItems: "start",
+          position: "relative",
+        }}
+        className="myday-grid"
+      >
+        <div style={{ position: "relative", zIndex: 2, minWidth: 0 }}>
           <div style={{ ...panelStyle, marginBottom: 16 }}>
             <div style={{ display: "flex", gap: 8 }}>
               <input
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addQuick()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    openCreateModal(quickTitle);
+                  }
+                }}
                 placeholder="Nova tarefa…"
                 style={{ flex: 1, background: T.bgInput, border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px 12px", fontSize: 13, color: T.text, outline: "none", fontFamily: FONT.sans }}
               />
-              <Btn size="sm" onClick={addQuick} disabled={!personalBoardId}><Plus size={14} /></Btn>
+              <Btn size="sm" onClick={() => openCreateModal(quickTitle)} disabled={!personalBoardId} title="Criar tarefa">
+                <Plus size={14} />
+              </Btn>
             </div>
             {!personalBoardId && <p style={{ margin: "8px 0 0", fontSize: 11, color: T.textMuted }}>Quadro pessoal ainda não existe — rode a migração/seed.</p>}
+            {waFeedback && <p style={{ margin: "8px 0 0", fontSize: 12, color: T.goldLight }}>{waFeedback}</p>}
           </div>
 
           <Section title="Atrasadas" color={T.danger} list={grouped.overdue} />
@@ -184,8 +413,8 @@ export default function MyDayPage() {
           <Section title="Sem prazo" list={grouped.noDue} />
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <CheckinCards profileId={profile?.id} todayItems={items} onRefresh={load} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, position: "relative", zIndex: 1, minWidth: 0 }}>
+          <CheckinCards profileId={profile?.id} todayItems={visibleItems} onRefresh={() => load({ soft: true })} />
           <div style={panelStyle}>
             <p style={sectionLabel}>Meus clientes</p>
             {myClients.length === 0 ? (
@@ -217,12 +446,140 @@ export default function MyDayPage() {
         </div>
       </div>
 
-      <ItemDrawer
-        item={selectedItem}
-        open={Boolean(selectedItem)}
-        onClose={() => { setSearchParams({}); setSelectedItem(null); }}
-        onSaved={load}
-      />
+      <Modal
+        open={Boolean(completeTarget)}
+        onClose={() => !completing && setCompleteTarget(null)}
+        title="Finalizar tarefa"
+        footer={
+          <>
+            <Btn variant="secondary" disabled={completing} onClick={() => setCompleteTarget(null)}>Cancelar</Btn>
+            <Btn disabled={completing} onClick={confirmQuickComplete}>{completing ? "Salvando…" : "Concluir e avisar"}</Btn>
+          </>
+        }
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <p style={{ margin: 0, fontSize: 13, color: T.textSec }}>
+            <strong style={{ color: T.text }}>{completeTarget?.title}</strong>
+            <br />
+            Descreva o que foi feito. O Leo recebe no WhatsApp quem finalizou + o relatório.
+          </p>
+          <Input
+            label="Observação / relatório"
+            textarea
+            value={completeObs}
+            onChange={setCompleteObs}
+            placeholder="O que foi feito nesta tarefa?"
+          />
+          {completeError && <p style={{ margin: 0, fontSize: 12, color: T.danger }}>{completeError}</p>}
+        </div>
+      </Modal>
+
+      <Modal
+        open={modalOpen}
+        onClose={() => !saving && setModalOpen(false)}
+        title="Nova tarefa"
+        footer={
+          <>
+            <Btn variant="secondary" disabled={saving} onClick={() => setModalOpen(false)}>Cancelar</Btn>
+            <Btn disabled={saving} onClick={submitTask}>{saving ? "Criando…" : "Criar e notificar"}</Btn>
+          </>
+        }
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <Input
+            label="Título"
+            value={form.title}
+            onChange={(v) => setForm((f) => ({ ...f, title: v }))}
+            placeholder="O que precisa ser feito?"
+          />
+          <Select
+            label="Cliente"
+            value={form.client_id}
+            onChange={(v) => setForm((f) => ({ ...f, client_id: v }))}
+            options={clientOptions}
+          />
+          <div>
+            <p style={{ margin: "0 0 8px", fontSize: 12, color: T.goldMuted, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em" }}>
+              Responsáveis
+            </p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {formStaff.map((p) => {
+                const on = (form.assignee_ids || []).includes(p.id);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => toggleFormAssignee(p.id)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "8px 12px",
+                      borderRadius: T.radius.sm,
+                      border: `1px solid ${on ? T.goldBorder : T.border}`,
+                      background: on ? T.goldDim : "transparent",
+                      color: on ? T.goldLight : T.textSec,
+                      cursor: saving ? "not-allowed" : "pointer",
+                      fontFamily: FONT.sans,
+                      fontSize: 13,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: 99,
+                        background: on ? T.gold : T.border,
+                      }}
+                    />
+                    {p.id === profile?.id ? `${p.name} (eu)` : p.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <Input
+            label="O que fazer (bloco de notas)"
+            textarea
+            value={form.description}
+            onChange={(v) => setForm((f) => ({ ...f, description: v }))}
+            placeholder="Detalhes, contexto, links…"
+          />
+          <Select
+            label="Prioridade"
+            value={form.priority}
+            onChange={(v) => setForm((f) => ({ ...f, priority: v }))}
+            options={[
+              { value: "urgente", label: "Urgente" },
+              { value: "alta", label: "Alta" },
+              { value: "media", label: "Média" },
+              { value: "baixa", label: "Baixa" },
+            ]}
+          />
+          <Input
+            label="Prazo"
+            type="date"
+            value={form.due_date}
+            onChange={(v) => setForm((f) => ({ ...f, due_date: v }))}
+          />
+          {formError && <p style={{ margin: 0, fontSize: 12, color: T.danger }}>{formError}</p>}
+          <p style={{ margin: 0, fontSize: 12, color: T.textMuted }}>
+            Cada responsável marcado recebe no WhatsApp e vê a tarefa no Meu dia. Quando alguém concluir, você é avisado.
+          </p>
+        </div>
+      </Modal>
+
+      {selectedItem && (
+        <Suspense fallback={null}>
+          <ItemDrawer
+            item={selectedItem}
+            open={Boolean(selectedItem)}
+            onClose={() => { setSearchParams({}); setSelectedItem(null); }}
+            onSaved={() => load({ soft: true })}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -23,6 +23,8 @@ export async function sendWhatsApp(to: string, text: string): Promise<SendResult
   const timer = setTimeout(() => controller.abort(), 15000);
 
   try {
+    const fromNumber = String(cfg.from_number || "554599061907");
+
     if (settings.whatsapp_provider === "evolution") {
       const baseUrl = String(cfg.baseUrl || "").replace(/\/$/, "");
       const instance = cfg.instance;
@@ -59,7 +61,7 @@ export async function sendWhatsApp(to: string, text: string): Promise<SendResult
       const res = await fetch(cfg.url, {
         method: "POST",
         headers,
-        body: JSON.stringify({ to, text }),
+        body: JSON.stringify({ to, text, from: fromNumber }),
         signal: controller.signal,
       });
       if (!res.ok) return { ok: false, error: await res.text() };

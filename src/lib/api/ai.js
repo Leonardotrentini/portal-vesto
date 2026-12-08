@@ -1,10 +1,31 @@
 import { supabase } from "../supabase.js";
 
-export async function invokeAi(body) {
-  const { data, error } = await supabase.functions.invoke("ai", { body });
-  if (error) throw error;
+async function invokeAiViaVercel(body) {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData?.session?.access_token;
+  if (!token) throw new Error("Sessão inválida");
+  const res = await fetch("/api/ai", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `IA HTTP ${res.status}`);
   if (data?.error) throw new Error(data.error);
   return data;
+}
+
+export async function invokeAi(body) {
+  try {
+    const { data, error } = await supabase.functions.invoke("ai", { body });
+    if (!error && data && !data.error) return data;
+  } catch {
+    /* fallback Vercel */
+  }
+  return invokeAiViaVercel(body);
 }
 
 export async function getAiMonthlyUsage() {
@@ -93,7 +114,9 @@ function fallbackAi(task, input) {
       .map((f) => `${f.item}: ${f.failure || f.recommendation || "ajustar"}`);
     return {
       resumo_executivo: `Raio-X de ${client.company || "cliente"}: priorizamos o que mais impacta conversão e recompra. Ajustes claros, sem enrolação.`,
-      top3_prioridades: prioridades.length ? prioridades : ["Manter o que já está verde", "Reforçar atendimento", "Conteúdo com prova social"],
+      top3_prioridades: prioridades.length
+        ? prioridades
+        : ["Manter o que já está verde", "Reforçar atendimento", "Conteúdo com prova social"],
       findings_text: Object.fromEntries(
         findings.map((f) => [
           f.id,

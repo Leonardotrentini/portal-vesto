@@ -1,5 +1,16 @@
 import { supabase } from "../supabase.js";
 
+/** Lista leve para sidebar / Meu dia / selects. */
+export async function listClientsLite() {
+  const { data, error } = await supabase
+    .from("clients")
+    .select("id,name,company,owner_id,executor_id,phase,health,health_note,active")
+    .eq("active", true)
+    .order("company");
+  if (error) throw error;
+  return data || [];
+}
+
 export async function listClients() {
   const { data, error } = await supabase
     .from("clients")

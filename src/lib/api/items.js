@@ -3,10 +3,25 @@ import { supabase } from "../supabase.js";
 export async function listMyDayItems(profileId) {
   const { data, error } = await supabase
     .from("items")
-    .select("id,title,status,priority,due_date,due_time,client_id,board_id,assignee_ids,completed_at,boards(name),clients(company)")
+    .select("id,title,status,priority,due_date,due_time,client_id,board_id,assignee_ids,created_by,boards(name),clients(company)")
     .contains("assignee_ids", [profileId])
     .eq("archived", false)
-    .neq("status", "done");
+    .neq("status", "done")
+    .order("due_date", { ascending: true, nullsFirst: false })
+    .limit(200);
+  if (error) throw error;
+  return data || [];
+}
+
+/** Visão admin: tarefas abertas de toda a equipe. */
+export async function listTeamDayItems() {
+  const { data, error } = await supabase
+    .from("items")
+    .select("id,title,status,priority,due_date,due_time,client_id,board_id,assignee_ids,created_by,boards(name),clients(company)")
+    .eq("archived", false)
+    .neq("status", "done")
+    .order("due_date", { ascending: true, nullsFirst: false })
+    .limit(500);
   if (error) throw error;
   return data || [];
 }
@@ -31,6 +46,16 @@ export async function getItem(id) {
 export async function createItem(payload) {
   const { data, error } = await supabase.from("items").insert(payload).select().single();
   if (error) throw error;
+  // Sempre tenta WhatsApp automático quando há responsável
+  if (data?.assignee_ids?.length) {
+    try {
+      const { notifyItemAssignees } = await import("./taskNotify.js");
+      data._notify = await notifyItemAssignees(data.id, data.assignee_ids, "assign");
+    } catch (e) {
+      console.warn("WhatsApp automático:", e?.message || e);
+      data._notify = { error: e?.message || String(e) };
+    }
+  }
   return data;
 }
 
@@ -40,8 +65,30 @@ export async function updateItem(id, patch) {
   return data;
 }
 
-export async function completeItem(id, profileId) {
-  return updateItem(id, { status: "done", completed_at: new Date().toISOString(), completed_by: profileId });
+export async function completeItem(id, profileId, { observation = "" } = {}) {
+  const obs = String(observation || "").trim();
+  const data = await updateItem(id, {
+    status: "done",
+    completed_at: new Date().toISOString(),
+    completed_by: profileId,
+  });
+
+  if (obs) {
+    try {
+      await addComment(id, profileId, `📋 Relatório de conclusão:\n${obs}`);
+    } catch (e) {
+      console.warn("Falha ao salvar relatório:", e?.message || e);
+    }
+  }
+
+  // Sempre avisa o Leo no WhatsApp quem finalizou
+  try {
+    const { notifyTaskCompleted } = await import("./taskNotify.js");
+    await notifyTaskCompleted(id, obs);
+  } catch (e) {
+    console.warn("Falha ao avisar conclusão no WhatsApp:", e?.message || e);
+  }
+  return data;
 }
 
 export async function listItemUpdates(itemId) {
@@ -54,13 +101,25 @@ export async function listItemUpdates(itemId) {
   return data || [];
 }
 
-export async function addComment(itemId, authorId, body) {
+export async function addComment(itemId, authorId, body, { staff = [], skipNotify = false } = {}) {
   const { data, error } = await supabase
     .from("item_updates")
     .insert({ item_id: itemId, author_id: authorId, kind: "comment", body })
     .select()
     .single();
   if (error) throw error;
+
+  if (!skipNotify && staff.length) {
+    try {
+      const { extractMentionIds, notifyMentions } = await import("./taskNotify.js");
+      const mentionIds = extractMentionIds(body, staff).filter((id) => id !== authorId);
+      if (mentionIds.length) {
+        await notifyMentions(itemId, mentionIds, body);
+      }
+    } catch (e) {
+      console.warn("Falha ao notificar menções:", e?.message || e);
+    }
+  }
   return data;
 }
 
