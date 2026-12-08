@@ -60,8 +60,10 @@ export async function createItem(payload) {
 }
 
 export async function updateItem(id, patch) {
-  const { data, error } = await supabase.from("items").update(patch).eq("id", id).select().single();
+  const { data, error } = await supabase.from("items").update(patch).eq("id", id).select().maybeSingle();
   if (error) throw error;
+  // 0 linhas = RLS bloqueou a alteração (ou a tarefa não existe mais)
+  if (!data) throw new Error("Você não tem permissão para alterar esta tarefa.");
   return data;
 }
 
