@@ -1,4 +1,5 @@
 import { supabase } from "../supabase.js";
+import { todayKey } from "../dates.js";
 
 export async function getRecurrence(id) {
   const { data, error } = await supabase.from("item_recurrences").select("*").eq("id", id).maybeSingle();
@@ -34,7 +35,7 @@ export async function createRecurrenceFromItem(item, ruleConfig, profileId) {
       weekdays: ruleConfig.weekdays || [],
       month_day: ruleConfig.month_day || null,
       due_time: ruleConfig.due_time || null,
-      start_date: ruleConfig.start_date || new Date().toISOString().slice(0, 10),
+      start_date: ruleConfig.start_date || todayKey(),
       end_date: ruleConfig.end_date || null,
       active: true,
       created_by: profileId,
@@ -44,7 +45,7 @@ export async function createRecurrenceFromItem(item, ruleConfig, profileId) {
   if (rErr) throw rErr;
 
   // Primeira ocorrência hoje (se a regra permitir — a edge function também cria; aqui criamos já)
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayKey();
   const { data: occurrence, error: oErr } = await supabase
     .from("items")
     .insert({

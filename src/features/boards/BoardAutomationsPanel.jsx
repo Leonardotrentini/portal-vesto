@@ -181,7 +181,7 @@ export default function BoardAutomationsPanel({ open, onClose, boardId, bundle, 
     }
     if (d.actionType === "create_recurrence") {
       if (!d.itemTitle.trim()) return { error: "Informe o título da cobrança diária." };
-      action_config.rule = "daily";
+      action_config.rule = "weekdays";
       action_config.weekdays = [1, 2, 3, 4, 5];
       action_config.due_time = "09:00";
       action_config.occurrence_title = d.itemTitle.trim();

@@ -29,6 +29,10 @@
     "api/run-automations.js": {
       "memory": 256,
       "maxDuration": 60
+    },
+    "api/generate-recurrences.js": {
+      "memory": 256,
+      "maxDuration": 60
     }
   },
   "headers": [

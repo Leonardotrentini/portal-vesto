@@ -1,5 +1,5 @@
-import { createClient } from "@supabase/supabase-js";
 import { sendWhatsApp } from "./_lib/sendWhatsApp.js";
+import { authorizeCronOrStaff } from "./_lib/cronAuth.js";
 
 /**
  * Motor das automações de quadro.
@@ -259,7 +259,7 @@ async function executeAction(sb, auto, item, event, depth, ctx) {
       await patchItem(sb, item.id, { archived: true });
       const { data: rec, error: rErr } = await sb.from("item_recurrences").insert({
         template_item_id: item.id,
-        rule: cfg.rule || "daily",
+        rule: cfg.rule || "weekdays",
         weekdays: cfg.weekdays || [1, 2, 3, 4, 5],
         due_time: cfg.due_time || "09:00",
         start_date: today,
@@ -338,25 +338,6 @@ async function scanDueEvents(sb, dateStr) {
   return created;
 }
 
-async function authorize(req, { url, anon, service }) {
-  const admin = createClient(url, service, { auth: { persistSession: false } });
-  const header = req.headers["x-cron-secret"];
-  if (header) {
-    const { data } = await admin.from("automation_runner_config").select("secret").eq("id", 1).maybeSingle();
-    const envSecret = process.env.CRON_SECRET;
-    if ((data?.secret && header === data.secret) || (envSecret && header === envSecret)) return { admin };
-    return { status: 401, error: "Unauthorized" };
-  }
-  const authHeader = req.headers.authorization || "";
-  if (!authHeader.startsWith("Bearer ") || !anon) return { status: 401, error: "Unauthorized" };
-  const userClient = createClient(url, anon, { global: { headers: { Authorization: authHeader } }, auth: { persistSession: false } });
-  const { data: { user } = {} } = await userClient.auth.getUser();
-  if (!user) return { status: 401, error: "Unauthorized" };
-  const { data: me } = await admin.from("profiles").select("role,active").eq("id", user.id).maybeSingle();
-  if (!me || me.active === false || (me.role !== "admin" && me.role !== "team")) return { status: 403, error: "Sem permissão" };
-  return { admin };
-}
-
 export default async function handler(req, res) {
   Object.entries(cors).forEach(([k, v]) => res.setHeader(k, v));
   if (req.method === "OPTIONS") return res.status(200).end();
@@ -364,12 +345,7 @@ export default async function handler(req, res) {
 
   const started = Date.now();
   try {
-    const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-    const anon = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-    const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!url || !service) return res.status(500).json({ error: "Supabase env ausente" });
-
-    const auth = await authorize(req, { url, anon, service });
+    const auth = await authorizeCronOrStaff(req);
     if (!auth.admin) return res.status(auth.status).json({ error: auth.error });
     const sb = auth.admin;
 
