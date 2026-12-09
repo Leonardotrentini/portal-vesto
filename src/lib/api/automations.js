@@ -1,31 +1,39 @@
 import { supabase } from "../supabase.js";
 
 export const TRIGGER_OPTS = [
-  { value: "item_created", label: "item for criado" },
-  { value: "status_changed", label: "status mudar para" },
-  { value: "assignee_changed", label: "responsável mudar" },
-  { value: "column_changed", label: "coluna mudar para" },
-  { value: "due_arrives", label: "prazo chegar (hoje)" },
-  { value: "overdue", label: "ficar atrasado" },
+  { value: "item_created", label: "um item for criado" },
+  { value: "status_changed", label: "o status mudar" },
+  { value: "assignee_changed", label: "o responsável mudar" },
+  { value: "due_changed", label: "o prazo for alterado" },
+  { value: "column_changed", label: "uma coluna mudar" },
+  { value: "due_arrives", label: "o prazo chegar (hoje)" },
+  { value: "overdue", label: "o item ficar atrasado" },
 ];
 
 export const ACTION_OPTS = [
-  { value: "notify", label: "notificar" },
-  { value: "set_status", label: "mudar status para" },
-  { value: "assign", label: "atribuir" },
-  { value: "move_group", label: "mover para grupo" },
-  { value: "move_board", label: "mover para quadro" },
-  { value: "set_due", label: "definir prazo (+ dias úteis)" },
+  { value: "notify", label: "notificar alguém" },
+  { value: "set_status", label: "mudar o status" },
+  { value: "assign", label: "atribuir responsável" },
+  { value: "move_group", label: "mover para um grupo" },
+  { value: "move_board", label: "mover para outro quadro" },
+  { value: "set_due", label: "definir o prazo" },
   { value: "add_comment", label: "adicionar comentário" },
-  { value: "create_item", label: "criar item em outro quadro" },
-  { value: "create_recurrence", label: "criar recorrência diária" },
+  { value: "create_item", label: "criar outro item" },
+  { value: "create_recurrence", label: "criar cobrança diária" },
 ];
 
+/** Quem pode receber uma notificação. */
 export const RECIPIENT_OPTS = [
-  { value: "fixed", label: "pessoa" },
-  { value: "client_owner", label: "dono da conta" },
-  { value: "client_executor", label: "executor da conta" },
+  { value: "assignees", label: "os responsáveis da tarefa" },
+  { value: "client_owner", label: "o dono da conta" },
+  { value: "client_executor", label: "o executor da conta" },
+  { value: "fixed", label: "uma pessoa específica" },
 ];
+
+/** Quem pode ser atribuído (não faz sentido "os responsáveis"). */
+export const ASSIGN_OPTS = RECIPIENT_OPTS.filter((o) => o.value !== "assignees");
+
+export const RUN_STATUS_LABEL = { success: "Executada", failed: "Falhou", skipped: "Ignorada" };
 
 export async function listBoardAutomations(boardId) {
   const { data, error } = await supabase
@@ -84,38 +92,63 @@ export async function toggleAutomation(id, active) {
   return updateAutomation(id, { active });
 }
 
-export function describeAutomation(auto, { statusOptions = [], columns = [], staff = [], groups = [] } = {}) {
-  const trig = TRIGGER_OPTS.find((t) => t.value === auto.trigger_type)?.label || auto.trigger_type;
-  const act = ACTION_OPTS.find((a) => a.value === auto.action_type)?.label || auto.action_type;
+/** Processa a fila agora (o cron já faz isso a cada minuto). */
+export async function runAutomationsNow() {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData?.session?.access_token;
+  if (!token) throw new Error("Sessão inválida");
+  const res = await fetch("/api/run-automations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: "{}",
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "Não foi possível processar as automações");
+  return body;
+}
+
+const recipientPhrase = (ac, staff) => {
+  if (ac.mode === "fixed") return staff.find((s) => s.id === ac.profile_id)?.name || "…";
+  return RECIPIENT_OPTS.find((r) => r.value === ac.mode)?.label || "…";
+};
+
+export function describeAutomation(auto, { statusOptions = [], columns = [], staff = [], groups = [], boards = [] } = {}) {
   const tc = auto.trigger_config || {};
   const ac = auto.action_config || {};
+  const statusLabel = (key) => statusOptions.find((o) => o.key === key)?.label || key || "…";
+  const boardName = (id) => boards.find((b) => b.id === id)?.name || "outro quadro";
 
-  let when = trig;
+  let when = TRIGGER_OPTS.find((t) => t.value === auto.trigger_type)?.label || auto.trigger_type;
   if (auto.trigger_type === "status_changed") {
-    const label = statusOptions.find((o) => o.key === tc.status)?.label || tc.status || "…";
-    when = `status mudar para ${label}`;
+    when = tc.status ? `o status mudar para ${statusLabel(tc.status)}` : "o status mudar";
+    if (tc.title_contains) when += ` em itens com "${tc.title_contains}" no título`;
   } else if (auto.trigger_type === "column_changed") {
-    const col = columns.find((c) => c.id === tc.column_id)?.title || "coluna";
-    const val = tc.value ?? tc.to ?? "…";
-    when = `${col} mudar para ${val}`;
+    const col = columns.find((c) => c.id === tc.column_id);
+    const raw = tc.value ?? tc.to;
+    const val = col?.settings?.options?.find((o) => o.key === raw)?.label || raw;
+    when = val === undefined || val === "" ? `${col?.title || "uma coluna"} mudar` : `${col?.title || "coluna"} mudar para ${val}`;
   }
 
-  let then = act;
+  let then = ACTION_OPTS.find((a) => a.value === auto.action_type)?.label || auto.action_type;
   if (auto.action_type === "notify") {
-    const mode = RECIPIENT_OPTS.find((r) => r.value === ac.mode)?.label || "";
-    const person = ac.mode === "fixed" ? (staff.find((s) => s.id === ac.profile_id)?.name || "…") : mode;
-    then = `notificar ${person}`;
+    then = `notificar ${recipientPhrase(ac, staff)}${ac.whatsapp === false ? " (só no portal)" : " por WhatsApp"}`;
   } else if (auto.action_type === "set_status") {
-    const label = statusOptions.find((o) => o.key === ac.status)?.label || ac.status || "…";
-    then = `mudar status para ${label}`;
+    then = `mudar o status para ${statusLabel(ac.status)}`;
   } else if (auto.action_type === "assign") {
-    const person = ac.mode === "client_owner" ? "dono da conta"
-      : ac.mode === "client_executor" ? "executor"
-        : staff.find((s) => s.id === ac.profile_id)?.name || "…";
-    then = `atribuir ${person}`;
+    then = `${ac.assign_mode === "replace" ? "trocar o responsável por" : "adicionar como responsável"} ${recipientPhrase(ac, staff)}`;
   } else if (auto.action_type === "move_group") {
-    const g = groups.find((x) => x.id === ac.group_id)?.name || "…";
-    then = `mover para grupo ${g}`;
+    then = `mover para o grupo ${groups.find((x) => x.id === ac.group_id)?.name || "…"}`;
+  } else if (auto.action_type === "move_board") {
+    then = `mover para o quadro ${boardName(ac.board_id)}`;
+  } else if (auto.action_type === "set_due") {
+    const n = Number(ac.business_days ?? 1);
+    then = n === 0 ? "definir o prazo para hoje" : `definir o prazo para daqui a ${n === 1 ? "1 dia útil" : `${n} dias úteis`}`;
+  } else if (auto.action_type === "add_comment") {
+    then = `comentar "${ac.body || "Atualização automática."}"`;
+  } else if (auto.action_type === "create_item") {
+    then = `criar o item "${ac.title || "Follow-up"}"${ac.board_id ? ` no quadro ${boardName(ac.board_id)}` : " neste quadro"}`;
+  } else if (auto.action_type === "create_recurrence") {
+    then = `criar a cobrança diária "${ac.occurrence_title || "mesmo título"}" (seg a sex)`;
   }
 
   return { when, then, phrase: `Quando ${when}, ${then}` };
