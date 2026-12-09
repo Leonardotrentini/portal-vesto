@@ -1,32 +1,33 @@
-import { lazy, Suspense } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { Component, Suspense } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { AuthProvider, useAuth } from "./features/auth/AuthProvider.jsx";
 import LoginScreen from "./features/auth/LoginScreen.jsx";
 import ChangePasswordScreen from "./features/auth/ChangePasswordScreen.jsx";
 import AppShell from "./features/layout/AppShell.jsx";
-import { T } from "./theme.js";
+import { T, FONT } from "./theme.js";
+import { lazyPage, isChunkLoadError, reloadOnce } from "./lib/lazyPage.js";
 
-const MyDayPage = lazy(() => import("./features/my-day/MyDayPage.jsx"));
-const GeneralPanelPage = lazy(() => import("./features/general-panel/GeneralPanelPage.jsx"));
-const BoardsListPage = lazy(() =>
+const MyDayPage = lazyPage(() => import("./features/my-day/MyDayPage.jsx"));
+const GeneralPanelPage = lazyPage(() => import("./features/general-panel/GeneralPanelPage.jsx"));
+const BoardsListPage = lazyPage(() =>
   import("./features/boards/BoardsPage.jsx").then((m) => ({ default: m.BoardsListPage })),
 );
-const BoardDetailPage = lazy(() =>
+const BoardDetailPage = lazyPage(() =>
   import("./features/boards/BoardsPage.jsx").then((m) => ({ default: m.BoardDetailPage })),
 );
-const ClientsListPage = lazy(() =>
+const ClientsListPage = lazyPage(() =>
   import("./features/clients/ClientsPage.jsx").then((m) => ({ default: m.ClientsListPage })),
 );
-const ClientWorkspacePage = lazy(() =>
+const ClientWorkspacePage = lazyPage(() =>
   import("./features/clients/ClientsPage.jsx").then((m) => ({ default: m.ClientWorkspacePage })),
 );
-const AdminPage = lazy(() => import("./features/admin/AdminPage.jsx"));
-const ClientPortalPage = lazy(() => import("./features/client-portal/ClientPortalPage.jsx"));
-const LibraryPage = lazy(() => import("./features/library/LibraryPage.jsx"));
-const IndicadoresPage = lazy(() => import("./features/indicators/IndicadoresPage.jsx"));
-const PlaybooksPage = lazy(() => import("./features/playbooks/PlaybooksPage.jsx"));
-const ContentPage = lazy(() => import("./features/content/ContentPage.jsx"));
+const AdminPage = lazyPage(() => import("./features/admin/AdminPage.jsx"));
+const ClientPortalPage = lazyPage(() => import("./features/client-portal/ClientPortalPage.jsx"));
+const LibraryPage = lazyPage(() => import("./features/library/LibraryPage.jsx"));
+const IndicadoresPage = lazyPage(() => import("./features/indicators/IndicadoresPage.jsx"));
+const PlaybooksPage = lazyPage(() => import("./features/playbooks/PlaybooksPage.jsx"));
+const ContentPage = lazyPage(() => import("./features/content/ContentPage.jsx"));
 
 function PageLoader() {
   return (
@@ -36,8 +37,54 @@ function PageLoader() {
   );
 }
 
+/** Evita tela em branco: qualquer erro ao abrir uma página vira um aviso com botão de recarregar. */
+class PageErrorBoundary extends Component {
+  state = { error: null };
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidCatch(error) {
+    console.error("Erro ao abrir a página:", error);
+    // Versão antiga em aba aberta depois de uma atualização do portal
+    if (isChunkLoadError(error)) reloadOnce();
+  }
+
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    const outdated = isChunkLoadError(error);
+    return (
+      <div style={{ flex: 1, minHeight: 320, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, padding: 32, textAlign: "center", fontFamily: FONT.sans }}>
+        <p style={{ margin: 0, fontSize: 20, fontFamily: FONT.serif, color: T.text }}>
+          {outdated ? "O portal foi atualizado" : "Não foi possível abrir esta página"}
+        </p>
+        <p style={{ margin: 0, fontSize: 13, color: T.textSec, maxWidth: 420, lineHeight: 1.5 }}>
+          {outdated
+            ? "Recarregue para usar a versão mais recente."
+            : "Tente recarregar. Se o erro continuar, avise o administrador."}
+        </p>
+        {!outdated && <p style={{ margin: 0, fontSize: 11, color: T.textMuted, maxWidth: 520, overflowWrap: "anywhere" }}>{String(error?.message || error)}</p>}
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          style={{ marginTop: 4, padding: "10px 18px", borderRadius: 8, border: `1px solid ${T.goldBorder}`, background: T.goldDim, color: T.goldLight, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: FONT.sans }}
+        >
+          Recarregar
+        </button>
+      </div>
+    );
+  }
+}
+
 function Lazy({ children }) {
-  return <Suspense fallback={<PageLoader />}>{children}</Suspense>;
+  const { pathname } = useLocation();
+  return (
+    <PageErrorBoundary key={pathname}>
+      <Suspense fallback={<PageLoader />}>{children}</Suspense>
+    </PageErrorBoundary>
+  );
 }
 
 function RootRedirect() {
