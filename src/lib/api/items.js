@@ -26,6 +26,33 @@ export async function listTeamDayItems() {
   return data || [];
 }
 
+/**
+ * Tarefas finalizadas que ainda não receberam baixa (archived = false).
+ * Sem profileId = toda a equipe (visão admin).
+ */
+export async function listDoneItems(profileId = null) {
+  let q = supabase
+    .from("items")
+    .select("id,title,status,priority,due_date,client_id,board_id,assignee_ids,completed_at,completed_by,boards(name),clients(company)")
+    .eq("archived", false)
+    .eq("status", "done")
+    .order("completed_at", { ascending: false, nullsFirst: false })
+    .limit(300);
+  if (profileId) q = q.contains("assignee_ids", [profileId]);
+  const { data, error } = await q;
+  if (error) throw error;
+  return data || [];
+}
+
+/** Dar baixa: tira a tarefa finalizada da lista (fica arquivada no banco). */
+export async function archiveItems(ids) {
+  if (!ids?.length) return 0;
+  const { data, error } = await supabase.from("items").update({ archived: true }).in("id", ids).select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("Você não tem permissão para dar baixa nestas tarefas.");
+  return data.length;
+}
+
 export async function listItemsByClient(clientId) {
   const { data, error } = await supabase
     .from("items")

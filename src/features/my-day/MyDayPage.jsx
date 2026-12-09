@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Plus } from "lucide-react";
+import { Plus, Check } from "lucide-react";
 import { T, FONT } from "../../theme.js";
 import { Btn, panelStyle, sectionLabel, PageHeader, Modal, Input, Select } from "../../components/ui/index.jsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { getGreeting, todayKey, daysUntilDeadline, formatDayLabel, nowSP, dateKey } from "../../lib/dates.js";
-import { listMyDayItems, listTeamDayItems, createItem, completeItem, getItem } from "../../lib/api/items.js";
+import { listMyDayItems, listTeamDayItems, listDoneItems, archiveItems, createItem, completeItem, getItem } from "../../lib/api/items.js";
 import { listClientsLite } from "../../lib/api/clients.js";
 import { listStaff } from "../../lib/api/profiles.js";
 import { listBoards } from "../../lib/api/boards.js";
@@ -28,6 +28,8 @@ export default function MyDayPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState([]);
+  const [doneItems, setDoneItems] = useState([]);
+  const [archiving, setArchiving] = useState(false);
   const [clients, setClients] = useState([]);
   const [staff, setStaff] = useState([]);
   const [personalBoardId, setPersonalBoardId] = useState(null);
@@ -55,11 +57,13 @@ export default function MyDayPage() {
         ? listStaff().then((team) => (team || []).filter((p) => p.active !== false)).catch(() => [])
         : Promise.resolve([]);
 
-      const [its, team] = await Promise.all([
+      const [its, team, done] = await Promise.all([
         isAdmin ? listTeamDayItems().catch(() => listMyDayItems(profile.id)) : listMyDayItems(profile.id),
         teamPromise,
+        listDoneItems(isAdmin ? null : profile.id).catch(() => []),
       ]);
       setItems(its);
+      setDoneItems(done);
       if (team.length) setStaff(team);
       if (!soft) setLoading(false);
 
@@ -97,6 +101,11 @@ export default function MyDayPage() {
     if (!isAdmin || personFilter === "all") return items;
     return items.filter((it) => (it.assignee_ids || []).includes(personFilter));
   }, [items, isAdmin, personFilter]);
+
+  const visibleDone = useMemo(() => {
+    if (!isAdmin || personFilter === "all") return doneItems;
+    return doneItems.filter((it) => (it.assignee_ids || []).includes(personFilter));
+  }, [doneItems, isAdmin, personFilter]);
 
   const today = todayKey();
   const grouped = useMemo(() => {
@@ -236,6 +245,30 @@ export default function MyDayPage() {
     } finally {
       setCompleting(false);
     }
+  };
+
+  const giveBaixa = async (ids, e) => {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
+    if (!ids.length || archiving) return;
+    if (ids.length > 1 && !window.confirm(`Dar baixa em ${ids.length} tarefas finalizadas? Elas saem desta lista.`)) return;
+    setArchiving(true);
+    try {
+      await archiveItems(ids);
+      setDoneItems((cur) => cur.filter((it) => !ids.includes(it.id)));
+    } catch (err) {
+      setWaFeedback(err?.message || "Não foi possível dar baixa.");
+      window.setTimeout(() => setWaFeedback(""), 5000);
+    } finally {
+      setArchiving(false);
+    }
+  };
+
+  const formatDoneAt = (iso) => {
+    if (!iso) return "";
+    return new Date(iso).toLocaleString("pt-BR", {
+      timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+    });
   };
 
   const openItem = (item) => {
@@ -411,6 +444,72 @@ export default function MyDayPage() {
           <Section title="Amanhã" list={grouped.tomorrow} />
           <Section title="Esta semana" list={grouped.week} />
           <Section title="Sem prazo" list={grouped.noDue} />
+
+          <div style={{ marginBottom: 20, position: "relative", zIndex: 2 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <p style={{ ...sectionLabel, color: T.success }}>Finalizadas ({visibleDone.length})</p>
+              {isAdmin && visibleDone.length > 1 && (
+                <button
+                  type="button"
+                  disabled={archiving}
+                  onClick={(e) => giveBaixa(visibleDone.map((it) => it.id), e)}
+                  style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 11, color: T.textSec, fontFamily: FONT.sans, textDecoration: "underline" }}
+                >
+                  Dar baixa em todas
+                </button>
+              )}
+            </div>
+            {visibleDone.length === 0 ? (
+              <p style={{ fontSize: 12, color: T.textMuted, fontStyle: "italic", margin: 0 }}>—</p>
+            ) : visibleDone.map((it) => (
+              <div
+                key={it.id}
+                onClick={() => openItem(it)}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 12,
+                  padding: "12px 14px",
+                  background: T.bgInput,
+                  border: `1px solid ${T.border}`,
+                  borderRadius: 8,
+                  marginBottom: 6,
+                  cursor: "pointer",
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 28,
+                    height: 28,
+                    flexShrink: 0,
+                    borderRadius: 6,
+                    border: `2px solid ${T.success}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: T.success,
+                  }}
+                >
+                  <Check size={15} />
+                </span>
+                <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
+                  <p style={{ margin: 0, fontSize: 13, color: T.textSec, fontWeight: 500, textDecoration: "line-through" }}>{it.title}</p>
+                  <p style={{ margin: "3px 0 0", fontSize: 11, color: T.textMuted }}>
+                    {isAdmin ? `${assigneeLabel(it)} · ` : ""}
+                    {it.clients?.company || "Interna"}
+                    {it.completed_at ? ` · finalizada ${formatDoneAt(it.completed_at)}` : ""}
+                    {isAdmin && staffById[it.completed_by]?.name ? ` por ${staffById[it.completed_by].name}` : ""}
+                  </p>
+                </div>
+                {isAdmin && (
+                  <Btn size="sm" variant="secondary" disabled={archiving} onClick={(e) => giveBaixa([it.id], e)}>
+                    Dar baixa
+                  </Btn>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 16, position: "relative", zIndex: 1, minWidth: 0 }}>
