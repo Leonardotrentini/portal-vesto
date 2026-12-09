@@ -147,9 +147,14 @@ export default function GeneralPanelPage() {
                 const id = e.dataTransfer.getData("text/item");
                 if (!id) return;
                 const it = items.find((x) => x.id === id);
-                const next = Array.from(new Set([...(it?.assignee_ids || []).filter((a) => a !== profile?.id), p.id]));
+                const current = it?.assignee_ids || [];
+                // Soltou na própria coluna: nada muda, não reatribui nem reenvia WhatsApp
+                if (current.length === 1 && current[0] === p.id) return;
                 await updateItem(id, { assignee_ids: [p.id] });
-                try { await notifyItemAssignees(id, [p.id], "assign"); } catch { /* silent */ }
+                // Só avisa quem realmente recebeu a tarefa agora
+                if (!current.includes(p.id)) {
+                  try { await notifyItemAssignees(id, [p.id], "assign"); } catch { /* silent */ }
+                }
                 setDay((d) => d);
                 const { data } = await supabase.from("items").select("*, clients(company), boards(name)").eq("archived", false).or(`due_date.eq.${day},and(due_date.lt.${day},status.neq.done)`);
                 setItems(data || []);
