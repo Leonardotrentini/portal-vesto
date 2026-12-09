@@ -320,7 +320,8 @@ async function scanDueEvents(sb, dateStr) {
         status: "pending",
       }));
     if (!rows.length) return;
-    const { data } = await sb.from("automation_events").upsert(rows, { onConflict: "dedupe_key", ignoreDuplicates: true }).select("id");
+    const { data, error } = await sb.from("automation_events").upsert(rows, { onConflict: "dedupe_key", ignoreDuplicates: true }).select("id");
+    if (error) throw new Error(`Varredura de prazos: ${error.message}`);
     created += data?.length || 0;
   };
 
@@ -373,7 +374,9 @@ export default async function handler(req, res) {
     const sb = auth.admin;
 
     const dateStr = todaySP();
-    const scanned = await scanDueEvents(sb, dateStr);
+    let scanned = 0;
+    let scanError = null;
+    try { scanned = await scanDueEvents(sb, dateStr); } catch (e) { scanError = e?.message || String(e); }
 
     const { data: settings } = await sb.from("app_settings").select("portal_base_url").eq("id", 1).maybeSingle();
     const baseUrl = String(settings?.portal_base_url || "https://portalvesto.vercel.app").replace(/\/+$/, "");
@@ -486,6 +489,7 @@ export default async function handler(req, res) {
       ok: true,
       date: dateStr,
       due_events_created: scanned,
+      scan_error: scanError,
       events_processed: processed,
       actions_run: actionsRun,
       failures,
