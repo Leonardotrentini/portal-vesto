@@ -8,7 +8,7 @@ import { getGreeting, todayKey, daysUntilDeadline, formatDayLabel, nowSP, dateKe
 import { listMyDayItems, listTeamDayItems, listDoneItems, archiveItems, createItem, completeItem, getItem } from "../../lib/api/items.js";
 import { listClientsLite } from "../../lib/api/clients.js";
 import { listStaff } from "../../lib/api/profiles.js";
-import { listBoards } from "../../lib/api/boards.js";
+import { listBoards, ensurePersonalBoard } from "../../lib/api/boards.js";
 import { supabase } from "../../lib/supabase.js";
 import CheckinCards from "./CheckinCards.jsx";
 
@@ -69,10 +69,15 @@ export default function MyDayPage() {
 
       const [cls, boards] = await Promise.all([
         listClientsLite().catch(() => []),
-        listBoards().catch(() => []),
+        listBoards().catch(() => null),
       ]);
       setClients(cls);
-      const personal = boards.find((b) => b.kind === "personal" && b.owner_id === profile.id) || boards.find((b) => b.name === "Meu checklist");
+      // Cada pessoa usa o próprio "Meu checklist"; cria na primeira vez se não existir
+      // Se a lista de quadros falhou, não cria nada (evita quadro duplicado)
+      const personal = !boards ? null : await ensurePersonalBoard(profile.id, boards).catch((e) => {
+        console.warn("Quadro pessoal:", e?.message || e);
+        return null;
+      });
       setPersonalBoardId(personal?.id || null);
 
       const { data: n } = await supabase
@@ -435,7 +440,7 @@ export default function MyDayPage() {
                 <Plus size={14} />
               </Btn>
             </div>
-            {!personalBoardId && <p style={{ margin: "8px 0 0", fontSize: 11, color: T.textMuted }}>Quadro pessoal ainda não existe — rode a migração/seed.</p>}
+            {!personalBoardId && <p style={{ margin: "8px 0 0", fontSize: 11, color: T.textMuted }}>Não foi possível preparar seu quadro pessoal. Recarregue a página; se continuar, avise o administrador.</p>}
             {waFeedback && <p style={{ margin: "8px 0 0", fontSize: 12, color: T.goldLight }}>{waFeedback}</p>}
           </div>
 

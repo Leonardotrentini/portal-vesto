@@ -97,3 +97,25 @@ export async function seedDefaultBoardStructure(boardId) {
     position: 0,
   });
 }
+
+/**
+ * Quadro pessoal ("Meu checklist") da pessoa. Cria na primeira vez, já com
+ * grupos e colunas padrão. Cada pessoa só enxerga e usa o próprio.
+ */
+export async function ensurePersonalBoard(profileId, boards = null) {
+  if (!profileId) return null;
+  const list = boards || (await listBoards());
+  const own = list
+    .filter((b) => b.kind === "personal" && b.owner_id === profileId && !b.archived)
+    .sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")))[0];
+  if (own) return own;
+
+  const board = await createBoard({
+    name: "Meu checklist",
+    kind: "personal",
+    visibility: "private",
+    owner_id: profileId,
+  });
+  await seedDefaultBoardStructure(board.id);
+  return board;
+}
